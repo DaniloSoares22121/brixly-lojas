@@ -1,0 +1,805 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+enum Role {
+  SUPERADMIN
+}
+
+/// Superadmin (dono do sistema). Clientes ficam na tabela Client, com login próprio.
+model User {
+  id             String    @id @default(cuid())
+  name           String
+  email          String    @unique
+  passwordHash   String
+  role           Role
+  /// Sobe quando a senha muda ou alguém sai de todas as sessões: invalida os cookies antigos.
+  sessionVersion Int       @default(1)
+  lastLoginAt    DateTime?
+  createdAt      DateTime  @default(now())
+  updatedAt      DateTime  @updatedAt
+
+  supportSessions SupportSession[]
+}
+
+enum ClientStatus {
+  ACTIVE
+  BLOCKED
+}
+
+enum BillingMode {
+  /// Assinatura com oferta de Pix Automático (o cliente autoriza uma vez e o débito é automático).
+  PIX_AUTOMATICO
+  /// Assinatura mensal comum com Pix (o cliente paga cada mês pelo QR / copia e cola).
+  ASSINATURA_PIX
+}
+
+/// Cliente (lojista). Login próprio em /cliente/entrar.
+model Client {
+  id              String       @id @default(cuid())
+  name            String
+  /// Só dígitos, com DDD (ex.: 11987654321).
+  whatsapp        String
+  /// Só dígitos.
+  cpf             String       @unique
+  email           String       @unique
+  passwordHash    String
+  status          ClientStatus @default(ACTIVE)
+  sessionVersion  Int          @default(1)
+  lastAccessAt    DateTime?
+  monthlyFeeCents Int
+  dueDay          Int
+  notes           String?
+
+  asaasCustomerId        String?      @unique
+  asaasSubscriptionId    String?      @unique
+  billingMode            BillingMode?
+  pixAuthorizationId     String?      @unique
+  /// CREATED | ACTIVE | CANCELLED | REFUSED | EXPIRED (como vem do Asaas)
+  pixAuthorizationStatus String?
+  billingError           String?
+  billingSyncedAt        DateTime?
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  stores          Store[]
+  charges         Charge[]
+  supportSessions SupportSession[]
+
+  @@index([status])
+  @@index([createdAt])
+}
+
+enum StoreStatus {
+  ACTIVE
+  INACTIVE
+}
+
+model Store {
+  id        String      @id @default(cuid())
+  clientId  String
+  client    Client      @relation(fields: [clientId], references: [id], onDelete: Restrict)
+  name      String
+  slug      String      @unique
+  status    StoreStatus @default(ACTIVE)
+  createdAt DateTime    @default(now())
+  updatedAt DateTime    @updatedAt
+
+  /// Regra de preço da loja: preço = custo × (1 + markup%), arredondado e nunca abaixo do mínimo.
+  /// Padrão 100% / final ,90 / mínimo R$ 29,90 (ver src/lib/pricing.ts: escolha baseada no estudo de mercado).
+  pricingMarkupPercent   Decimal          @default(100) @db.Decimal(6, 2)
+  pricingRounding        PriceRounding    @default(END_90)
+  pricingMinPriceCents   Int              @default(2990)
+  /// Produtos novos do fornecedor entram ativos (true) ou desativados para revisar (false).
+  autoPublishNew         Boolean          @default(false)
+  defaultPaymentProvider PaymentProvider?
+  /// Próximo número de pedido (#1001, #1002…), por loja.
+  nextOrderNumber        Int              @default(1001)
+  /// Lojista marcou que revisou os produtos (passo do onboarding).
+  productsReviewedAt     DateTime?
+
+  /// Aparência da vitrine (lojas.brixly.com.br/{slug}): logo (WebP no disco de mídia), cor principal (#rrggbb) e frase curta.
+  logoUrl             String?
+  logoPath            String?
+  brandColor          String?
+  tagline             String?
+  /// Contato mostrado no rodapé da vitrine: WhatsApp (só dígitos, com DDD) e Instagram (sem @).
+  contactWhatsapp     String?
+  contactInstagram    String?
+  /// Frete fixo por pedido dos produtos próprios (MANUAL). 0 = grátis. Itens do fornecedor usam o frete cotado no Drop System.
+  manualShippingCents Int     @default(0)
+  /// Faixa fina de aviso no topo da vitrine (ex.: "Frete para todo o Brasil"). Nulo = sem faixa.
+  announcement        String?
+  /// Aparência: logo para fundo colorido, ícone da aba e imagem de compartilhamento (nulos = usa a logo).
+  logoLightUrl        String?
+  logoLightPath       String?
+  faviconUrl          String?
+  faviconPath         String?
+  shareImageUrl       String?
+  shareImagePath      String?
+  /// Cor de destaque (selos, ofertas, "Comprar") e fundo da página (sempre claro). #rrggbb.
+  accentColor         String?
+  bgColor             String?
+  /// ROUNDED | SQUARE
+  cornerStyle         String  @default("ROUNDED")
+  /// SQUARE (1:1) | PORTRAIT (3:4, moda)
+  cardShape           String  @default("SQUARE")
+  /// inter | poppins | montserrat | nunito
+  fontFamily          String  @default("inter")
+
+  orders          Order[]
+  products        Product[]
+  categories      Category[]
+  customers       Customer[]
+  paymentAccounts StorePaymentAccount[]
+  supplier        SupplierConnection?
+  events          StoreEvent[]
+  banners         StoreBanner[]
+
+  @@index([clientId])
+}
+
+/// Banner do carrossel da vitrine (sem limite; só os ativos aparecem). Imagens WebP no disco de mídia; mobile opcional.
+model StoreBanner {
+  id         String   @id @default(cuid())
+  storeId    String
+  store      Store    @relation(fields: [storeId], references: [id], onDelete: Cascade)
+  imageUrl   String
+  imagePath  String?
+  width      Int?
+  height     Int?
+  mobileUrl  String?
+  mobilePath String?
+  /// Caminho dentro da loja ("/c/vestidos" ou "/p/nome-id") ou endereço externo https://… (abre em nova aba). Nulo = sem link.
+  link       String?
+  /// Inativo = guardado, mas não aparece na loja.
+  active     Boolean  @default(true)
+  alt        String?
+  position   Int      @default(0)
+  createdAt  DateTime @default(now())
+
+  @@index([storeId, position])
+}
+
+enum PriceRounding {
+  NONE
+  /// R$ 49,90
+  END_90
+  /// R$ 49,99
+  END_99
+  /// R$ 50,00
+  INTEGER
+}
+
+enum PaymentProvider {
+  MERCADO_PAGO
+  INFINITEPAY
+  ASAAS
+}
+
+/// Conta de recebimento da loja (sempre produção). Segredos cifrados com AES-256-GCM (ENCRYPTION_KEY).
+model StorePaymentAccount {
+  id                String          @id @default(cuid())
+  storeId           String
+  store             Store           @relation(fields: [storeId], references: [id], onDelete: Cascade)
+  provider          PaymentProvider
+  active            Boolean         @default(false)
+  /// Access Token (Mercado Pago) ou chave da API (Asaas), cifrado.
+  credentialEnc     String?
+  credentialLast4   String?
+  /// InfiniteTag (InfinitePay), sem o "$".
+  handle            String?
+  /// Assinatura secreta do webhook (Mercado Pago) ou token do webhook (Asaas), cifrado.
+  webhookSecretEnc  String?
+  accountName       String?
+  checkedAt         DateTime?
+  lastError         String?
+  /// Webhook configurado sozinho no provedor (Asaas): id lá, quando e o último erro.
+  webhookExternalId String?
+  webhookSyncedAt   DateTime?
+  webhookError      String?
+  createdAt         DateTime        @default(now())
+  updatedAt         DateTime        @updatedAt
+
+  @@unique([storeId, provider])
+}
+
+enum SupplierStatus {
+  CONNECTED
+  ERROR
+}
+
+/// Conexão com o fornecedor (Drop System). E-mail e senha cifrados.
+model SupplierConnection {
+  id             String         @id @default(cuid())
+  storeId        String         @unique
+  store          Store          @relation(fields: [storeId], references: [id], onDelete: Cascade)
+  provider       String         @default("DROPSYSTEM")
+  email          String
+  passwordEnc    String
+  /// id do usuário no Drop System (vem do login).
+  externalUserId String?
+  accountName    String?
+  status         SupplierStatus @default(CONNECTED)
+  autoSync       Boolean        @default(true)
+  lastSyncAt     DateTime?
+  lastSyncOk     Boolean?
+  lastSyncError  String?
+  /// { phase, done, total, created, updated } enquanto sincroniza
+  syncProgress   Json?
+  syncing        Boolean        @default(false)
+  /// A conta desta loja vê custos diferentes do catálogo compartilhado (conferido ao conectar).
+  accountDiffers Boolean        @default(false)
+  accountNote    String?
+  createdAt      DateTime       @default(now())
+  updatedAt      DateTime       @updatedAt
+}
+
+model Category {
+  id          String   @id @default(cuid())
+  storeId     String
+  store       Store    @relation(fields: [storeId], references: [id], onDelete: Cascade)
+  name        String
+  slug        String
+  imageUrl    String?
+  active      Boolean  @default(true)
+  position    Int      @default(0)
+  /// Categoria de origem no fornecedor (mapeamento automático na sincronização).
+  supplierRef String?
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  products Product[]
+
+  @@unique([storeId, slug])
+  @@unique([storeId, supplierRef])
+  @@index([storeId, position])
+}
+
+enum ProductSource {
+  SUPPLIER
+  MANUAL
+}
+
+model Product {
+  id                String                  @id @default(cuid())
+  storeId           String
+  store             Store                   @relation(fields: [storeId], references: [id], onDelete: Cascade)
+  source            ProductSource           @default(MANUAL)
+  /// id do produto no fornecedor
+  supplierRef       String?
+  sku               String?
+  title             String
+  description       String?
+  costCents         Int?
+  /// Preço em vigor (manual, ou calculado pela regra da loja).
+  priceCents        Int
+  /// Preço definido à mão pelo lojista (vence a regra). Nulo = segue a regra.
+  manualPriceCents  Int?
+  compareAtCents    Int?
+  /// Nulo = sob encomenda (estoque do fornecedor, sem controle).
+  stock             Int?
+  active            Boolean                 @default(false)
+  categoryId        String?
+  category          Category?               @relation(fields: [categoryId], references: [id], onDelete: SetNull)
+  weightGrams       Int?
+  /// Dados de origem (cores, tamanhos, tipo, departamento…)
+  supplierData      Json?
+  /// O lojista editou: a sincronização não sobrescreve esses campos.
+  titleEdited       Boolean                 @default(false)
+  descriptionEdited Boolean                 @default(false)
+  categoryEdited    Boolean                 @default(false)
+  imagesEdited      Boolean                 @default(false)
+  supplierRemovedAt DateTime?
+  /// Item do catálogo compartilhado do fornecedor (uma cópia só para todas as lojas).
+  catalogProductId  String?
+  catalogProduct    SupplierCatalogProduct? @relation(fields: [catalogProductId], references: [id], onDelete: SetNull)
+  /// Custo diferente só para a conta desta loja no fornecedor (nulo = custo do catálogo).
+  accountCostCents  Int?
+  /// "Personalizado pronto": peça base do fornecedor + estampas do lojista (ProductArtwork). A sincronização nunca troca
+  /// título, descrição, fotos nem estampas; custo = peça + locais de impressão.
+  isCustom          Boolean                 @default(false)
+  /// Por que o personalizado saiu do ar sozinho (peça base fora do catálogo, local de impressão desativado…). Nulo = ok.
+  customIssue       String?
+  createdAt         DateTime                @default(now())
+  updatedAt         DateTime                @updatedAt
+
+  images     ProductImage[]
+  variants   ProductVariant[]
+  orderItems OrderItem[]
+  events     StoreEvent[]
+  artworks   ProductArtwork[]
+
+  @@unique([storeId, supplierRef])
+  @@index([storeId, active])
+  @@index([storeId, categoryId])
+  @@index([storeId, createdAt])
+  @@index([catalogProductId])
+}
+
+enum MediaKind {
+  IMAGE
+  VIDEO
+  EMBED
+}
+
+enum ImageSource {
+  SUPPLIER
+  UPLOAD
+}
+
+model ProductImage {
+  id          String      @id @default(cuid())
+  productId   String
+  product     Product     @relation(fields: [productId], references: [id], onDelete: Cascade)
+  url         String
+  /// caminho do arquivo no disco de mídia (relativo à pasta de mídia), para apagar
+  path        String?
+  source      ImageSource @default(UPLOAD)
+  /// chave da foto no fornecedor (não baixa de novo)
+  supplierKey String?
+  width       Int?
+  height      Int?
+  /// 0 = foto principal
+  position    Int         @default(0)
+  /// IMAGE (WebP no disco) | VIDEO (mp4/webm/mov no disco) | EMBED (YouTube/Vimeo: url = link do player)
+  kind        MediaKind   @default(IMAGE)
+  alt         String?
+  /// capa do vídeo (ffmpeg) ou miniatura do YouTube/Vimeo
+  posterUrl   String?
+  posterPath  String?
+  /// mídia do fornecedor escondida pelo lojista (não volta na sincronização)
+  hidden      Boolean     @default(false)
+  createdAt   DateTime    @default(now())
+
+  @@index([productId, position])
+}
+
+/// Estampa de um personalizado: um local de impressão do Drop System (artwork_placements) + o PNG do lojista.
+model ProductArtwork {
+  id                  String   @id @default(cuid())
+  productId           String
+  product             Product  @relation(fields: [productId], references: [id], onDelete: Cascade)
+  /// id do local no Drop System
+  placementId         String
+  placementName       String
+  /// preço do local (último lido do Drop System; no envio é lido de novo)
+  placementPriceCents Int
+  /// PNG no disco de mídia (/media/<loja>/<hash>.png)
+  url                 String
+  path                String
+  width               Int?
+  height              Int?
+  hasAlpha            Boolean  @default(true)
+  notes               String?
+  position            Int      @default(0)
+  createdAt           DateTime @default(now())
+  updatedAt           DateTime @updatedAt
+
+  @@unique([productId, placementId])
+}
+
+model ProductVariant {
+  id         String   @id @default(cuid())
+  productId  String
+  product    Product  @relation(fields: [productId], references: [id], onDelete: Cascade)
+  /// "Preto / M"
+  name       String
+  color      String?
+  size       String?
+  sku        String?
+  costCents  Int?
+  /// Nulo = preço do produto
+  priceCents Int?
+  stock      Int?
+  active     Boolean  @default(true)
+  position   Int      @default(0)
+  createdAt  DateTime @default(now())
+  updatedAt  DateTime @updatedAt
+
+  orderItems OrderItem[]
+
+  @@unique([productId, name])
+}
+
+/// Cliente final da loja (quem compra).
+model Customer {
+  id         String   @id @default(cuid())
+  storeId    String
+  store      Store    @relation(fields: [storeId], references: [id], onDelete: Cascade)
+  name       String
+  email      String?
+  whatsapp   String?
+  cpf        String?
+  zipcode    String?
+  street     String?
+  number     String?
+  complement String?
+  district   String?
+  city       String?
+  state      String?
+  notes      String?
+  createdAt  DateTime @default(now())
+  updatedAt  DateTime @updatedAt
+
+  orders Order[]
+
+  @@index([storeId, createdAt])
+  @@index([storeId, email])
+}
+
+enum OrderStatus {
+  PENDING
+  PAID
+  CANCELLED
+  REFUNDED
+}
+
+enum FulfillmentStatus {
+  /// Ainda não foi para o fornecedor
+  PENDING
+  SENT_TO_SUPPLIER
+  SHIPPED
+  DELIVERED
+}
+
+/// Pedido. status = pagamento (PENDING aguardando, PAID pago, REFUNDED estornado, CANCELLED cancelado) — é o que o
+/// superadmin soma; fulfillmentStatus = andamento da entrega depois de pago.
+model Order {
+  id         String      @id @default(cuid())
+  storeId    String
+  store      Store       @relation(fields: [storeId], references: [id], onDelete: Restrict)
+  /// Número visível (#1001…), único por loja.
+  number     Int?
+  totalCents Int
+  status     OrderStatus @default(PENDING)
+  paidAt     DateTime?
+  createdAt  DateTime    @default(now())
+  updatedAt  DateTime    @default(now()) @updatedAt
+
+  subtotalCents Int @default(0)
+  shippingCents Int @default(0)
+  discountCents Int @default(0)
+
+  customerId     String?
+  customer       Customer? @relation(fields: [customerId], references: [id], onDelete: SetNull)
+  customerName   String?
+  customerEmail  String?
+  customerPhone  String?
+  customerCpf    String?
+  shipZipcode    String?
+  shipStreet     String?
+  shipNumber     String?
+  shipComplement String?
+  shipDistrict   String?
+  shipCity       String?
+  shipState      String?
+
+  paymentProvider   PaymentProvider?
+  /// pix | credit_card | boleto | …
+  paymentMethod     String?
+  paymentExternalId String?
+  paymentUrl        String?
+  pixPayload        String?
+  refundedAt        DateTime?
+  cancelledAt       DateTime?
+
+  fulfillmentStatus FulfillmentStatus @default(PENDING)
+  trackingCode      String?
+  trackingUrl       String?
+  carrier           String?
+  shippedAt         DateTime?
+  deliveredAt       DateTime?
+
+  /// Pedido no fornecedor (Drop System)
+  supplierIdempotencyKey String?   @unique
+  supplierOrderId        String?
+  supplierOrderNumber    String?
+  supplierStatus         String?
+  supplierPaymentStatus  String?
+  supplierTotalCents     Int?
+  supplierPixCode        String?
+  supplierPixExpiresAt   DateTime?
+  supplierSentAt         DateTime?
+  supplierSyncedAt       DateTime?
+  supplierError          String?
+  notes                  String?
+
+  /// Link público do pedido para o comprador (/{slug}/pedido/{token}): aleatório e longo, nunca o id interno.
+  publicToken     String? @unique
+  /// STOREFRONT = feito na vitrine; nulo = criado pelo painel/demonstração.
+  source          String?
+  /// Frete escolhido no checkout: transportadora/serviço e prazo (dias úteis) cotados.
+  shippingService String?
+  shippingEtaDays Int?
+  /// QR do Pix (PNG em base64) devolvido pelo meio de pagamento.
+  pixQrImage      String?
+
+  items  OrderItem[]
+  events OrderEvent[]
+
+  @@unique([storeId, number])
+  @@unique([paymentProvider, paymentExternalId])
+  @@index([storeId, status, paidAt])
+  @@index([status, paidAt])
+  @@index([storeId, createdAt])
+  @@index([storeId, fulfillmentStatus])
+  @@index([customerId])
+}
+
+model OrderItem {
+  id             String          @id @default(cuid())
+  orderId        String
+  order          Order           @relation(fields: [orderId], references: [id], onDelete: Cascade)
+  productId      String?
+  product        Product?        @relation(fields: [productId], references: [id], onDelete: SetNull)
+  variantId      String?
+  variant        ProductVariant? @relation(fields: [variantId], references: [id], onDelete: SetNull)
+  title          String
+  variantName    String?
+  color          String?
+  size           String?
+  sku            String?
+  quantity       Int
+  unitPriceCents Int
+  unitCostCents  Int?
+  totalCents     Int
+  /// Estampas do personalizado no momento da compra: [{ placementId, name, priceCents, path, notes }]
+  artworks       Json?
+
+  @@index([orderId])
+  @@index([productId])
+}
+
+/// Linha do tempo do pedido.
+model OrderEvent {
+  id        String   @id @default(cuid())
+  orderId   String
+  order     Order    @relation(fields: [orderId], references: [id], onDelete: Cascade)
+  type      String
+  message   String
+  actorName String?
+  meta      Json?
+  createdAt DateTime @default(now())
+
+  @@index([orderId, createdAt])
+}
+
+enum StoreEventType {
+  VIEW
+  ADD_TO_CART
+}
+
+/// Cliques da vitrine (visualização de produto / adicionar ao carrinho), gravados por /api/loja/eventos.
+model StoreEvent {
+  id          String         @id @default(cuid())
+  storeId     String
+  store       Store          @relation(fields: [storeId], references: [id], onDelete: Cascade)
+  productId   String?
+  product     Product?       @relation(fields: [productId], references: [id], onDelete: SetNull)
+  type        StoreEventType
+  /// hash diário anônimo do visitante (IP + navegador), para contar visitantes únicos
+  visitorHash String?
+  createdAt   DateTime       @default(now())
+
+  @@index([storeId, type, createdAt])
+  @@index([productId, type, createdAt])
+}
+
+enum JobStatus {
+  PENDING
+  RUNNING
+  DONE
+  FAILED
+}
+
+/// Fila de tarefas em segundo plano (processo pm2 brixly-lojas-worker). Datas sempre em UTC.
+model Job {
+  id          String    @id @default(cuid())
+  type        String
+  storeId     String?
+  payload     Json?
+  status      JobStatus @default(PENDING)
+  runAt       DateTime  @default(now())
+  attempts    Int       @default(0)
+  maxAttempts Int       @default(3)
+  /// Evita duas tarefas iguais na fila (limpa ao terminar).
+  dedupeKey   String?   @unique
+  lockedAt    DateTime?
+  lockedBy    String?
+  lastError   String?
+  result      Json?
+  finishedAt  DateTime?
+  createdAt   DateTime  @default(now())
+  updatedAt   DateTime  @updatedAt
+
+  @@index([status, runAt])
+  @@index([storeId, type, createdAt])
+}
+
+enum ChargeStatus {
+  PENDING
+  PAID
+  OVERDUE
+  REFUNDED
+  CANCELLED
+}
+
+/// Cobrança da mensalidade (espelho da cobrança no Asaas).
+model Charge {
+  id                  String       @id @default(cuid())
+  clientId            String
+  client              Client       @relation(fields: [clientId], references: [id], onDelete: Restrict)
+  /// Mês de referência no formato AAAA-MM (mês do vencimento).
+  referenceMonth      String
+  amountCents         Int
+  dueDate             DateTime     @db.Date
+  status              ChargeStatus @default(PENDING)
+  asaasPaymentId      String?      @unique
+  asaasSubscriptionId String?
+  asaasStatus         String?
+  invoiceUrl          String?
+  pixPayload          String?
+  pixQrImage          String?
+  pixExpiresAt        DateTime?
+  paidAt              DateTime?
+  createdAt           DateTime     @default(now())
+  updatedAt           DateTime     @updatedAt
+
+  @@index([clientId, referenceMonth])
+  @@index([status, dueDate])
+  @@index([paidAt])
+}
+
+/// Eventos de webhook já processados (o Asaas entrega "pelo menos uma vez").
+model WebhookEvent {
+  id          String    @id
+  event       String
+  receivedAt  DateTime  @default(now())
+  processedAt DateTime?
+}
+
+model SupportSession {
+  id           String    @id @default(cuid())
+  superadminId String
+  superadmin   User      @relation(fields: [superadminId], references: [id], onDelete: Restrict)
+  clientId     String
+  client       Client    @relation(fields: [clientId], references: [id], onDelete: Restrict)
+  startedAt    DateTime  @default(now())
+  endedAt      DateTime?
+  ip           String?
+  userAgent    String?
+
+  @@index([clientId])
+  @@index([superadminId])
+}
+
+model AuditLog {
+  id         String   @id @default(cuid())
+  /// SUPERADMIN | CLIENT | SYSTEM
+  actorType  String
+  actorId    String?
+  actorName  String?
+  action     String
+  targetType String?
+  targetId   String?
+  summary    String
+  meta       Json?
+  ip         String?
+  createdAt  DateTime @default(now())
+
+  @@index([createdAt])
+  @@index([targetType, targetId])
+}
+
+enum AsaasEnv {
+  SANDBOX
+  PRODUCTION
+}
+
+/// Configurações do sistema (linha única, id = 1).
+model Settings {
+  id                            Int         @id @default(1)
+  asaasEnv                      AsaasEnv    @default(SANDBOX)
+  /// Chave da API do Asaas cifrada (AES-256-GCM, chave em ENCRYPTION_KEY).
+  asaasApiKeyEnc                String?
+  asaasApiKeyLast4              String?
+  /// Token do webhook (cifrado). Vai no header asaas-access-token.
+  webhookTokenEnc               String?
+  /// Webhook criado/atualizado automaticamente no Asaas (id lá, quando e o último erro).
+  asaasWebhookId                String?
+  asaasWebhookSyncedAt          DateTime?
+  asaasWebhookError             String?
+  asaasAccountName              String?
+  asaasCheckedAt                DateTime?
+  /// Preferência: tentar Pix Automático (cai para assinatura Pix se a conta não for elegível).
+  billingPreference             BillingMode @default(PIX_AUTOMATICO)
+  /// Última elegibilidade recebida do Asaas (ELIGIBLE | INELIGIBLE), se houver.
+  pixAutomaticEligibility       String?
+  pixAutomaticIneligibleReasons String?
+  defaultDueDay                 Int         @default(10)
+  /// Multa em % (ex.: 2.00). Nulo = sem multa.
+  finePercent                   Decimal?    @db.Decimal(5, 2)
+  /// Juros ao mês em % (ex.: 1.00). Nulo = sem juros.
+  interestPercent               Decimal?    @db.Decimal(5, 2)
+  updatedAt                     DateTime    @updatedAt
+}
+
+/// Catálogo COMPARTILHADO do fornecedor (Drop System): uma cópia salva, atualizada pelo worker a cada 30 min só com
+/// o que mudou. As lojas apontam para cá (Product.catalogProductId) e guardam só o que é delas (preço, título, fotos…).
+model SupplierCatalogProduct {
+  id           String    @id @default(cuid())
+  provider     String    @default("DROPSYSTEM")
+  externalId   String
+  sku          String?
+  title        String
+  description  String?
+  costCents    Int?
+  stock        Int?
+  available    Boolean   @default(true)
+  weightGrams  Int?
+  categoryRef  String?
+  categoryName String?
+  /// cores, tamanhos, tipo, departamento, embalagem
+  data         Json?
+  /// hash do conteúdo (sem fotos) e das fotos: compara rápido o que mudou
+  contentHash  String
+  imagesKey    String
+  firstSeenAt  DateTime  @default(now())
+  lastSeenAt   DateTime  @default(now())
+  removedAt    DateTime?
+  updatedAt    DateTime  @updatedAt
+
+  images   SupplierCatalogImage[]
+  products Product[]
+
+  @@unique([provider, externalId])
+  @@index([provider, removedAt])
+}
+
+model SupplierCatalogImage {
+  id        String                 @id @default(cuid())
+  productId String
+  product   SupplierCatalogProduct @relation(fields: [productId], references: [id], onDelete: Cascade)
+  sourceKey String
+  url       String
+  path      String?
+  kind      MediaKind              @default(IMAGE)
+  posterUrl String?
+  width     Int?
+  height    Int?
+  position  Int                    @default(0)
+
+  @@unique([productId, sourceKey])
+}
+
+/// Estado da cópia do catálogo por fornecedor.
+model SupplierCatalogState {
+  provider     String    @id
+  lastSyncedAt DateTime?
+  lastSyncOk   Boolean?
+  lastError    String?
+  productCount Int       @default(0)
+  syncing      Boolean   @default(false)
+  progress     Json?
+  updatedAt    DateTime  @updatedAt
+}
+
+/// Registro do que mudou no catálogo do fornecedor (novo, removido, custo, estoque, fotos…).
+model SupplierCatalogChange {
+  id         String   @id @default(cuid())
+  provider   String   @default("DROPSYSTEM")
+  externalId String
+  title      String?
+  kind       String
+  summary    String
+  createdAt  DateTime @default(now())
+
+  @@index([createdAt])
+}
