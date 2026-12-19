@@ -1,13 +1,49 @@
 'use client'
 
-import { useMemo, useState, useTransition } from 'react'
+import { useEffect, useRef, useState, useTransition } from 'react'
 import { useRouter } from 'next/navigation'
 import { useToast } from '@/components/ui/client'
 import { Card, CardHeader, btnPrimary } from '@/components/ui'
-import { GARMENT_LABEL, MOCKUP_COLORS, previewSvg, sideOf, sidesFor, type GarmentKind, type Side } from '@/lib/mockup-shapes'
+import { baseUrl, fitInBox, GARMENT_LABEL, MOCKUP_COLORS, printBox, sideOf, sidesFor, type GarmentKind, type Side } from '@/lib/mockup-shapes'
+import { composeMockup, type PlacedStamp, type Rgba } from '@/lib/mockup-render'
 import { generateMockupsAction, removeMockupsAction } from './mockup-actions'
 
 export type MockupInfo = { kind: GarmentKind; prints: { url: string; placementName: string }[]; defaults: string[]; generated: number }
+
+function loadImage(src: string) {
+  return new Promise<HTMLImageElement>((ok, fail) => {
+    const img = new Image()
+    img.onload = () => ok(img)
+    img.onerror = fail
+    img.src = src
+  })
+}
+
+function pixels(img: HTMLImageElement, width: number, height: number): Rgba {
+  const c = document.createElement('canvas')
+  c.width = width
+  c.height = height
+  const ctx = c.getContext('2d', { willReadFrequently: true })!
+  ctx.drawImage(img, 0, 0, width, height)
+  return { width, height, data: ctx.getImageData(0, 0, width, height).data }
+}
+
+/** Foto base + estampas do lado, já em pixels (carrega uma vez por lado). */
+async function loadScene(kind: GarmentKind, side: Side, prints: MockupInfo['prints']) {
+  const img = await loadImage(baseUrl(kind, side))
+  const base = pixels(img, img.naturalWidth, img.naturalHeight)
+  const stamps: PlacedStamp[] = []
+  for (const p of prints) {
+    const box = sideOf(p.placementName) === side ? printBox(kind, p.placementName) : null
+    if (!box) continue
+    try {
+      const s = await loadImage(p.url)
+      const at = fitInBox(box, s.naturalWidth, s.naturalHeight)
+      stamps.push({ img: pixels(s, at.width, at.height), left: at.left, top: at.top })
+    } catch { /* estampa que não carregou fica de fora da prévia */ }
+  }
+  return { base, stamps }
+}
 
 /**
  * Gerador de fotos: a peça na cor escolhida com as estampas do lojista. Prévia instantânea no navegador (o mesmo molde
@@ -19,11 +55,30 @@ export default function MockupCard({ productId, info }: { productId: string; inf
   const [pending, start] = useTransition()
   const [picked, setPicked] = useState<string[]>(info.defaults.length ? info.defaults : ['branca', 'preta'])
   const [shown, setShown] = useState(picked[0] ?? 'branca')
-  const sides = sidesFor(info.prints.map((p) => p.placementName))
+  const sides = sidesFor(info.kind, info.prints.map((p) => p.placementName))
   const [chosenSide, setSide] = useState<Side>(sides[0])
   const side = sides.includes(chosenSide) ? chosenSide : sides[0]
   const color = MOCKUP_COLORS.find((c) => c.id === shown) ?? MOCKUP_COLORS[0]
-  const svg = useMemo(() => previewSvg(info.kind, side, color.hex, info.prints.map((p) => ({ href: p.url, placementName: p.placementName })), `mk${side}`), [info, side, color.hex])
+  const canvas = useRef<HTMLCanvasElement>(null)
+  const scenes = useRef(new Map<string, Promise<Awaited<ReturnType<typeof loadScene>>>>())
+  const [ready, setReady] = useState(false)
+
+  // Prévia: o mesmo compositor do servidor, num canvas (a foto gerada sai igual a esta).
+  useEffect(() => {
+    let live = true
+    const key = `${info.kind}-${side}`
+    if (!scenes.current.has(key)) scenes.current.set(key, loadScene(info.kind, side, info.prints))
+    scenes.current.get(key)!.then(({ base, stamps }) => {
+      if (!live || !canvas.current) return
+      const out = composeMockup(base, color.hex, stamps)
+      const el = canvas.current
+      el.width = base.width
+      el.height = base.height
+      el.getContext('2d')!.putImageData(new ImageData(out, base.width, base.height), 0, 0)
+      setReady(true)
+    }).catch(() => { scenes.current.delete(key) })
+    return () => { live = false }
+  }, [info, side, color.hex])
   const total = picked.length * sides.length
   const printable = info.prints.filter((p) => sideOf(p.placementName))
   const label = GARMENT_LABEL[info.kind].toLowerCase()
@@ -41,7 +96,8 @@ export default function MockupCard({ productId, info }: { productId: string; inf
       <div className="grid gap-5 p-5 sm:grid-cols-[minmax(0,1fr)_minmax(0,1fr)]">
         <div>
           <div className="relative overflow-hidden rounded-2xl ring-1 ring-slate-200">
-            <div key={`${shown}-${side}`} className="fade-in aspect-square [&>svg]:size-full" dangerouslySetInnerHTML={{ __html: svg }} role="img" aria-label={`Prévia: ${label} ${color.name}${side === 'back' ? ', costas' : ''}`} />
+            <canvas ref={canvas} className={`block aspect-square w-full bg-slate-100 transition-opacity duration-300 ${ready ? 'opacity-100' : 'opacity-0'}`} role="img" aria-label={`Prévia: ${label} ${color.name}${side === 'back' ? ', costas' : ''}`} />
+            {!ready && <div className="esqueleto absolute inset-0" aria-hidden />}
             <span className="absolute left-3 top-3 rounded-full bg-white/90 px-2.5 py-1 text-[11px] font-semibold text-slate-700 shadow-sm backdrop-blur">Prévia · {color.name}</span>
           </div>
           {sides.length > 1 && (

@@ -51,7 +51,7 @@ export async function generateMockupsAction(productId: string, colorIds: string[
       return { ok: false, message: `O arquivo da estampa "${a.placementName}" sumiu do servidor. Envie de novo.` }
     }
   }
-  const sides = sidesFor(p.artworks.map((a) => a.placementName))
+  const sides = sidesFor(kind, p.artworks.map((a) => a.placementName))
 
   // Gera tudo antes de mexer no banco: se uma foto falhar, nada muda.
   const made: { url: string; path: string; width: number; height: number; key: string; alt: string }[] = []
