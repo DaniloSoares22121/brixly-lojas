@@ -5,13 +5,14 @@ import { usePathname } from 'next/navigation'
 import { useEffect, useRef, useState } from 'react'
 import { logoutAction } from '@/app/actions'
 import ThemeToggle from '@/components/ThemeToggle'
-import { IconChevronsLeft, IconDashboard, IconLogout, IconMenu, IconSettings, IconStore, IconUsers, IconWallet, IconX, IconChevronDown } from '@/components/icons'
+import { IconChevronsLeft, IconReceipt, IconDashboard, IconLogout, IconMenu, IconSettings, IconStore, IconUsers, IconWallet, IconX, IconChevronDown } from '@/components/icons'
 
 const NAV = [
   { href: '/admin/dashboard', label: 'Dashboard', Icon: IconDashboard },
   { href: '/admin/clientes', label: 'Clientes', Icon: IconUsers },
   { href: '/admin/lojas', label: 'Lojas', Icon: IconStore },
   { href: '/admin/financeiro', label: 'Financeiro', Icon: IconWallet },
+  { href: '/admin/pagina-de-vendas', label: 'Página de vendas', Icon: IconReceipt },
   { href: '/admin/configuracoes', label: 'Configurações', Icon: IconSettings },
 ]
 

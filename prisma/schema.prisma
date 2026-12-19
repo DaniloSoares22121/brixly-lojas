@@ -743,6 +743,8 @@ model Settings {
   finePercent                   Decimal?    @db.Decimal(5, 2)
   /// Juros ao mês em % (ex.: 1.00). Nulo = sem juros.
   interestPercent               Decimal?    @db.Decimal(5, 2)
+  /// Conteúdo da página de vendas (/), editado em /admin/pagina-de-vendas. Formato em src/lib/landing.ts.
+  landing                       Json?
   updatedAt                     DateTime    @updatedAt
 }
 
