@@ -14,6 +14,7 @@ import SeoPanel, { type SeoValues } from '@/components/painel/SeoPanel'
 import { suggestProductSeo } from '@/lib/seo'
 import { productPath, storeUrl } from '@/lib/storefront/links'
 import CustomArtworkCard from './CustomArtworkCard'
+import MockupCard, { type MockupInfo } from './MockupCard'
 import {
   addVideoLinkAction, createCustomAction, deleteImageAction, deleteProductAction, duplicateProductAction, reorderImagesAction, replaceImageAction, saveProductAction, saveVariantsAction, updateMediaAction,
 } from './actions'
@@ -26,6 +27,7 @@ export type EditorProduct = {
   variants: { id: string; name: string; sku: string | null; priceCents: number | null; stock: number | null; active: boolean }[]
   views: number; sold: number
   seoTitle?: string; seoDescription?: string; seoKeywords?: string; colors?: string[]
+  mockup?: MockupInfo | null
 }
 
 const money = (c: number | null | undefined) => (c != null ? maskMoneyInput(String(c)) : '')
@@ -441,6 +443,7 @@ export default function ProductEditor({ product, categories, rule, isNew, storeN
           <MediaManager productId={p?.id ?? null} media={p?.media ?? []} queued={queued} onQueue={setQueued} />
 
           {p?.artworkable && <CustomArtworkCard productId={p.id} />}
+          {p?.mockup && <MockupCard productId={p.id} info={p.mockup} />}
 
           {variants.length > 0 && (
             <Card className="overflow-hidden">

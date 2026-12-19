@@ -369,6 +369,8 @@ model ProductImage {
   posterPath  String?
   /// mídia do fornecedor escondida pelo lojista (não volta na sincronização)
   hidden      Boolean     @default(false)
+  /// Foto gerada pelo gerador de mockup ("<cor>:<frente|costas>"). Gerar de novo troca só essas.
+  mockupKey   String?
   createdAt   DateTime    @default(now())
 
   @@index([productId, position])

@@ -345,7 +345,7 @@ export async function createCustomAction(productId: string): Promise<ActionResul
     const copy = await prisma.product.create({ data: cloneProductData(p!, { custom: true }) })
     await audit({ actor: ctx.actor, action: 'product.custom', targetType: 'product', targetId: copy.id, summary: `Criou um personalizado a partir de ${p!.title}`, meta: { from: p!.id } })
     revalidatePath('/painel', 'layout')
-    return { ok: true, message: 'Personalizado criado (desativado). Agora envie as estampas e as fotos do produto estampado.', id: copy.id }
+    return { ok: true, message: 'Personalizado criado (desativado). Agora envie as estampas e gere as fotos do produto estampado.', id: copy.id }
   } catch (e) {
     return { ok: false, message: e instanceof CustomError ? e.message : 'Não foi possível falar com o Drop System agora.' }
   }
