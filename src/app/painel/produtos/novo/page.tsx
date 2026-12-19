@@ -10,5 +10,5 @@ export const dynamic = 'force-dynamic'
 export default async function NewProductPage() {
   const { store } = await requireStore()
   const categories = await prisma.category.findMany({ where: { storeId: store.id }, orderBy: { position: 'asc' }, select: { id: true, name: true } })
-  return <ProductEditor product={null} isNew categories={categories} rule={ruleFromStore(store)} storeName={store.name} />
+  return <ProductEditor product={null} isNew categories={categories} rule={ruleFromStore(store)} storeName={store.name} storeSlug={store.slug} />
 }

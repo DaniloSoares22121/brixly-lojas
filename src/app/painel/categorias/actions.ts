@@ -7,6 +7,7 @@ import { prisma } from '@/lib/db'
 import { storeForAction } from '@/lib/store-context'
 import { slugify } from '@/lib/format'
 import { deleteMediaFile, MediaError, saveImage } from '@/lib/media'
+import { cleanSeoInput } from '@/lib/seo'
 
 export interface CatResult { ok: boolean; message: string; errors?: Record<string, string> }
 const NO_STORE: CatResult = { ok: false, message: 'Nenhuma loja selecionada.' }
@@ -33,16 +34,21 @@ export async function saveCategoryAction(categoryId: string | null, fd: FormData
     for (const i of parsed.error.issues) errors[String(i.path[0])] ??= i.message
     return { ok: false, message: 'Confira os campos.', errors }
   }
+  // SEO só é tocado quando o formulário manda os campos (telas antigas não apagam o que já foi salvo).
+  const hasSeo = fd.has('seoTitle') || fd.has('seoDescription') || fd.has('seoKeywords')
+  const seo = cleanSeoInput({ title: fd.get('seoTitle'), description: fd.get('seoDescription'), keywords: fd.get('seoKeywords') })
+  if (hasSeo && Object.keys(seo.errors).length) return { ok: false, message: 'Confira os campos.', errors: seo.errors }
+  const seoData = hasSeo ? seo.data : {}
   const sid = ctx.store.id
   let cat
   try {
     if (categoryId) {
       const existing = await prisma.category.findFirst({ where: { id: idSchema.parse(categoryId), storeId: sid } })
       if (!existing) return { ok: false, message: 'Categoria não encontrada.' }
-      cat = await prisma.category.update({ where: { id: existing.id }, data: { name: parsed.data.name, slug: parsed.data.slug, active: parsed.data.active === '1' } })
+      cat = await prisma.category.update({ where: { id: existing.id }, data: { name: parsed.data.name, slug: parsed.data.slug, active: parsed.data.active === '1', ...seoData } })
     } else {
       const last = await prisma.category.aggregate({ where: { storeId: sid }, _max: { position: true } })
-      cat = await prisma.category.create({ data: { storeId: sid, name: parsed.data.name, slug: parsed.data.slug, active: parsed.data.active === '1', position: (last._max.position ?? -1) + 1 } })
+      cat = await prisma.category.create({ data: { storeId: sid, name: parsed.data.name, slug: parsed.data.slug, active: parsed.data.active === '1', ...seoData, position: (last._max.position ?? -1) + 1 } })
     }
   } catch (e) {
     if (e instanceof Prisma.PrismaClientKnownRequestError && e.code === 'P2002') return { ok: false, message: 'Confira os campos.', errors: { slug: 'Já existe uma categoria com esse endereço.' } }

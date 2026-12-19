@@ -46,7 +46,7 @@ export default function Gallery({ items, title }: { items: GalleryItem[]; title:
   }
   return (
     <div className="lg:flex lg:flex-row-reverse lg:gap-4">
-      <div className="relative min-w-0 flex-1">
+      <div className="relative min-w-0 flex-1" data-galeria>
         <div ref={track} onScroll={(e) => { const el = e.currentTarget; const n = Math.round(el.scrollLeft / Math.max(1, el.clientWidth)); if (n !== i) setI(n) }}
           className="flex snap-x snap-mandatory overflow-x-auto rounded-[var(--raio)] bg-white [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
           {items.map((m, n) => (

@@ -7,6 +7,7 @@ import { formatCents, maskCep, onlyDigits } from '@/lib/format'
 import { swatchColor } from '@/lib/storefront/filters'
 import { quoteAction, type QuoteSummary } from '@/app/[loja]/actions'
 import { addToCart, openCartDrawer, trackEvent } from './cart-client'
+import { flyToCart } from './fx'
 import { Price } from './ProductCard'
 
 type Variant = { id: string; name: string; color: string | null; size: string | null; priceCents: number | null; stock: number | null }
@@ -66,7 +67,12 @@ export default function ProductBuy({ slug, product, checkoutHref, pix }: {
     addToCart(slug, { productId: product.id, variantId: variant?.id ?? null, quantity: Math.min(qty, maxQty) })
     trackEvent(slug, product.id, 'add_to_cart')
     if (goCheckout) router.push(checkoutHref)
-    else openCartDrawer()
+    else {
+      // A foto da galeria que está à vista (o carrossel tem várias lado a lado).
+      const box = document.querySelector('[data-galeria]')?.getBoundingClientRect()
+      const shown = [...document.querySelectorAll('[data-galeria] img')].find((img) => { const r = img.getBoundingClientRect(); return box && r.width > 0 && Math.abs(r.left - box.left) < r.width / 2 })
+      void flyToCart(shown).then(openCartDrawer)
+    }
   }
 
   async function calcShipping(e: React.FormEvent) {

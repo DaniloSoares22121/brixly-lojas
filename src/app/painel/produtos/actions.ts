@@ -3,6 +3,7 @@
 import { revalidatePath } from 'next/cache'
 import { redirect } from 'next/navigation'
 import { z } from 'zod'
+import { cleanSeoInput } from '@/lib/seo'
 import { prisma } from '@/lib/db'
 import { audit } from '@/lib/audit'
 import { storeForAction } from '@/lib/store-context'
@@ -86,7 +87,8 @@ export async function saveProductAction(productId: string | null, fd: FormData):
   const existing = productId ? await prisma.product.findFirst({ where: { id: z.string().max(40).parse(productId), storeId: store.id } }) : null
   if (productId && !existing) return { ok: false, message: 'Produto não encontrado.' }
 
-  const errors: Record<string, string> = {}
+  const seo = cleanSeoInput({ title: fd.get('seoTitle'), description: fd.get('seoDescription'), keywords: fd.get('seoKeywords') })
+  const errors: Record<string, string> = { ...seo.errors }
   const isSupplier = existing?.source === 'SUPPLIER'
   const cost = isSupplier ? existing!.costCents : d.cost ? parseMoneyToCents(d.cost) : null
   if (!isSupplier && d.cost && cost === null) errors.cost = 'Valor inválido.'
@@ -114,7 +116,7 @@ export async function saveProductAction(productId: string | null, fd: FormData):
 
   const description = sanitizeHtml(d.description) || null
   const data = {
-    title: d.title, description, categoryId, manualPriceCents: manual, priceCents, compareAtCents: compareAt, active: d.active === '1',
+    title: d.title, description, categoryId, ...seo.data, manualPriceCents: manual, priceCents, compareAtCents: compareAt, active: d.active === '1',
     ...(isSupplier ? {} : { sku: d.sku || null, costCents: cost, stock }),
   }
   if (existing) {
@@ -343,7 +345,7 @@ export async function createCustomAction(productId: string): Promise<ActionResul
     const copy = await prisma.product.create({ data: cloneProductData(p!, { custom: true }) })
     await audit({ actor: ctx.actor, action: 'product.custom', targetType: 'product', targetId: copy.id, summary: `Criou um personalizado a partir de ${p!.title}`, meta: { from: p!.id } })
     revalidatePath('/painel', 'layout')
-    return { ok: true, message: 'Personalizado criado (desativado). Agora envie as estampas e as fotos do produto estampado.', id: copy.id }
+    return { ok: true, message: 'Personalizado criado (desativado). Agora envie as estampas e gere as fotos do produto estampado.', id: copy.id }
   } catch (e) {
     return { ok: false, message: e instanceof CustomError ? e.message : 'Não foi possível falar com o Drop System agora.' }
   }

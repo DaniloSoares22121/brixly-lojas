@@ -4,6 +4,7 @@ import { prisma } from '@/lib/db'
 import { requireStore } from '@/lib/store-context'
 import { ruleFromStore } from '@/lib/pricing'
 import ProductEditor from '../ProductEditor'
+import { garmentKindOf, matchColor } from '@/lib/mockup-shapes'
 
 export const metadata: Metadata = { title: 'Editar produto' }
 export const dynamic = 'force-dynamic'
@@ -15,7 +16,7 @@ export default async function ProductPage({ params }: { params: Promise<{ id: st
   // Sempre pela loja do lojista: id de outra loja = 404.
   const p = await prisma.product.findFirst({
     where: { id, storeId: store.id },
-    include: { images: { orderBy: { position: 'asc' } }, variants: { orderBy: { position: 'asc' } } },
+    include: { images: { orderBy: { position: 'asc' } }, variants: { orderBy: { position: 'asc' } }, artworks: { orderBy: { position: 'asc' } }, category: { select: { name: true } } },
   })
   if (!p) notFound()
   const [categories, views, sold] = await Promise.all([
@@ -23,10 +24,18 @@ export default async function ProductPage({ params }: { params: Promise<{ id: st
     prisma.storeEvent.count({ where: { storeId: store.id, productId: p.id, type: 'VIEW' } }),
     prisma.orderItem.aggregate({ where: { productId: p.id, order: { storeId: store.id, status: 'PAID' } }, _sum: { quantity: true } }),
   ])
+  // Gerador de fotos: peças com molde (camiseta, baby look, regata, moletom). Cores iniciais = as das variações.
+  const kind = garmentKindOf(`${p.title} ${p.category?.name ?? ''}`)
+  const variantColors = [...new Set(p.variants.filter((v) => v.active && v.color).map((v) => matchColor(v.color!)?.id).filter((x): x is string => !!x))].slice(0, 6)
+  const mockup = kind ? {
+    kind, prints: p.artworks.map((a) => ({ url: a.url, placementName: a.placementName })), defaults: variantColors,
+    generated: p.images.filter((i) => i.mockupKey).length,
+  } : null
   return (
     <ProductEditor
       rule={ruleFromStore(store)}
       storeName={store.name}
+      storeSlug={store.slug}
       categories={categories}
       product={{
         id: p.id, title: p.title, description: p.description ?? '', sku: p.sku ?? '', source: p.source, deletable: p.source === 'MANUAL' || !p.supplierRef,
@@ -38,6 +47,9 @@ export default async function ProductPage({ params }: { params: Promise<{ id: st
         media: p.images.map((i) => ({ id: i.id, url: i.url, kind: i.kind, posterUrl: i.posterUrl, alt: i.alt, source: i.source, hidden: i.hidden })),
         variants: p.variants.map((v) => ({ id: v.id, name: v.name, sku: v.sku, priceCents: v.priceCents, stock: v.stock, active: v.active })),
         views, sold: sold._sum.quantity ?? 0,
+        seoTitle: p.seoTitle ?? '', seoDescription: p.seoDescription ?? '', seoKeywords: p.seoKeywords ?? '',
+        mockup,
+        colors: [...new Set(p.variants.filter((v) => v.active && v.color).map((v) => v.color!))],
       }}
     />
   )

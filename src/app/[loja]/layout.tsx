@@ -10,6 +10,7 @@ import { brandColorOf, STORE_PUBLIC_ORIGIN, storeHref, storeUrl } from '@/lib/st
 import { lookVars } from '@/lib/storefront/appearance'
 import { fontClass } from '@/lib/storefront/fonts'
 import { maskPhone, waLink } from '@/lib/format'
+import { effectiveSeo, suggestStoreSeo } from '@/lib/seo'
 
 export const dynamic = 'force-dynamic'
 
@@ -19,14 +20,17 @@ export async function generateMetadata({ params }: { params: Promise<{ loja: str
   const store = await getStore((await params).loja)
   if (!store) return { title: 'Loja não encontrada', robots: { index: false, follow: false } }
   const active = store.status === 'ACTIVE'
-  const description = store.tagline || `Compre na ${store.name} com entrega para todo o Brasil.`
+  const cats = await getCategories(store.id)
+  const seo = effectiveSeo(store, suggestStoreSeo({ name: store.name, tagline: store.tagline, categories: cats.map((c) => c.name) }))
+  const description = seo.description
   return {
     title: { default: store.name, template: `%s · ${store.name}` },
     description,
+    ...(seo.keywords.length ? { keywords: seo.keywords } : {}),
     metadataBase: new URL(storeUrl(store)),
     alternates: { canonical: storeUrl(store, '/') },
     robots: active ? { index: true, follow: true } : { index: false, follow: false },
-    openGraph: { type: 'website', siteName: store.name, title: store.name, description, url: storeUrl(store, '/'), locale: 'pt_BR', ...((store.shareImageUrl || store.logoUrl) ? { images: [{ url: `${STORE_PUBLIC_ORIGIN}${store.shareImageUrl || store.logoUrl}` }] } : {}) },
+    openGraph: { type: 'website', siteName: store.name, title: seo.title, description, url: storeUrl(store, '/'), locale: 'pt_BR', ...((store.shareImageUrl || store.logoUrl) ? { images: [{ url: `${STORE_PUBLIC_ORIGIN}${store.shareImageUrl || store.logoUrl}` }] } : {}) },
     ...((store.faviconUrl || store.logoUrl) ? { icons: { icon: store.faviconUrl || store.logoUrl!, apple: store.faviconUrl || store.logoUrl! } } : {}),
     other: { 'theme-color': brandColorOf(store.brandColor) },
   }

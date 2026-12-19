@@ -47,7 +47,7 @@ export default function CustomArtworkCard({ productId }: { productId: string }) 
   const s = data.summary!
   return (
     <Card className="overflow-hidden">
-      <CardHeader title="Estampas" subtitle="Um PNG por local, de preferência com fundo transparente e em 300 dpi. As fotos do produto estampado vão em Fotos e vídeos." />
+      <CardHeader title="Estampas" subtitle="Um PNG por local, de preferência com fundo transparente e em 300 dpi. Depois, gere as fotos do produto estampado logo abaixo." />
       <input ref={file} type="file" accept="image/png" className="hidden" onChange={(e) => { const f = e.target.files?.[0]; if (f && target.current) void upload(target.current, f); e.target.value = '' }} />
       <ul className="divide-y divide-slate-100">
         {(data.placements || []).map((pl) => {

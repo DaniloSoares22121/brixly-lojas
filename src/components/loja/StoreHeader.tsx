@@ -8,6 +8,7 @@ import { IconCart, IconChevronDown, IconMenu, IconSearch, IconWhatsapp, IconX } 
 import { formatCents } from '@/lib/format'
 import { suggestAction, type Suggestion } from '@/app/[loja]/actions'
 import { openCartDrawer, useCart } from './cart-client'
+import { onCartPulse } from './fx'
 
 type Cat = { name: string; href: string; image: string | null; count: number }
 
@@ -81,6 +82,8 @@ export default function StoreHeader({ slug, name, logoUrl, logoLightUrl, home, c
   const count = lines?.reduce((a, l) => a + l.quantity, 0) ?? 0
   const [menu, setMenu] = useState(false)
   const [drawer, setDrawer] = useState(false)
+  const [bump, setBump] = useState(0)
+  useEffect(() => onCartPulse(() => setBump((n) => n + 1)), [])
   const menuRef = useRef<HTMLDivElement>(null)
 
   useEffect(() => {
@@ -113,8 +116,8 @@ export default function StoreHeader({ slug, name, logoUrl, logoLightUrl, home, c
   )
   const cart = (
     <button type="button" onClick={openCartDrawer} className="relative flex items-center gap-2 rounded-lg px-2 py-2 hover:bg-white/10 focus:outline-none focus-visible:ring-2 focus-visible:ring-white" aria-label={`Abrir carrinho${count ? `, ${count} ${count === 1 ? 'item' : 'itens'}` : ''}`}>
-      <span className="relative"><IconCart className="size-7" />
-        {count > 0 && <span className="absolute -right-2 -top-1.5 grid min-w-5 place-items-center rounded-full bg-white px-1 text-[11px] font-bold leading-5 text-gray-900 shadow">{count > 99 ? '99+' : count}</span>}
+      <span key={bump} data-cart-target className={`relative ${bump ? 'carrinho-pulo' : ''}`}><IconCart className="size-7" />
+        {count > 0 && <span key={count} className="badge-pop absolute -right-2 -top-1.5 grid min-w-5 place-items-center rounded-full bg-white px-1 text-[11px] font-bold leading-5 text-gray-900 shadow">{count > 99 ? '99+' : count}</span>}
       </span>
       <span className="ml-1.5 hidden text-left text-xs leading-tight lg:block">Meu<br /><strong className="text-sm">carrinho</strong></span>
     </button>
