@@ -2,6 +2,8 @@ import type { Metadata } from 'next'
 import Link from 'next/link'
 import { notFound } from 'next/navigation'
 import OrderLive from '@/components/loja/OrderLive'
+import PaidCelebration from '@/components/loja/PaidCelebration'
+import { brandColorOf } from '@/lib/storefront/links'
 import { IconCheckCircle, IconTruck } from '@/components/icons'
 import { prisma } from '@/lib/db'
 import { formatCents, formatDateTime, maskCep, waLink } from '@/lib/format'
@@ -41,7 +43,12 @@ export default async function PedidoPage({ params }: { params: Promise<{ loja: s
   return (
     <div className="mx-auto max-w-3xl px-4 py-8 sm:px-6">
       <div className="text-center">
-        {o.status === 'PAID' ? <IconCheckCircle className="mx-auto size-12 text-emerald-600" /> : null}
+        {o.status === 'PAID' ? (
+          <>
+            <span className="modal-in mx-auto grid size-16 place-items-center rounded-full bg-emerald-50 ring-8 ring-emerald-50/60"><IconCheckCircle className="size-10 text-emerald-600" /></span>
+            {o.paidAt && Date.now() - o.paidAt.getTime() < 6 * 3_600_000 && <PaidCelebration orderKey={o.id} colors={[brandColorOf(store.brandColor), store.accentColor || '#f59e0b', '#10b981', '#ffffff', '#6366f1']} />}
+          </>
+        ) : null}
         <h1 className="mt-2 text-2xl font-bold tracking-tight">
           {o.status === 'PAID' ? 'Pagamento confirmado!' : o.status === 'PENDING' ? 'Pedido recebido!' : o.status === 'CANCELLED' ? 'Pedido cancelado' : 'Pedido estornado'}
         </h1>

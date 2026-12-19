@@ -6,11 +6,14 @@ import { ConfirmDialog, Dialog, Drawer, Toggle, useToast, ActionsMenu } from '@/
 import { Badge, Card, EmptyState, btnPrimary, btnSecondary, inputBase } from '@/components/ui'
 import { IconAlert, IconBox, IconEdit, IconGrip, IconImage, IconPlus, IconSearch, IconTag, IconTrash } from '@/components/icons'
 import { slugify } from '@/lib/format'
+import SeoPanel, { type SeoValues } from '@/components/painel/SeoPanel'
+import { parseKeywords, seoScore, suggestCategorySeo } from '@/lib/seo'
+import { storeUrl } from '@/lib/storefront/links'
 import { categoryProductsAction, deleteCategoryAction, reorderCategoriesAction, saveCategoryAction, setCategoryActiveAction, setCategoryProductsAction } from './actions'
 
-type Cat = { id: string; name: string; slug: string; imageUrl: string | null; active: boolean; fromSupplier: boolean; products: number; activeProducts: number }
+type Cat = { id: string; name: string; slug: string; imageUrl: string | null; active: boolean; fromSupplier: boolean; products: number; activeProducts: number; seoTitle: string; seoDescription: string; seoKeywords: string }
 
-export default function CategoriesView({ categories: initial, uncategorized, storeSlug }: { categories: Cat[]; uncategorized: number; storeSlug: string }) {
+export default function CategoriesView({ categories: initial, uncategorized, storeSlug, storeName }: { categories: Cat[]; uncategorized: number; storeSlug: string; storeName: string }) {
   const toast = useToast()
   const [cats, setCats] = useState(initial)
   const [drag, setDrag] = useState<number | null>(null)
@@ -91,7 +94,7 @@ export default function CategoriesView({ categories: initial, uncategorized, sto
         )}
       </Card>
 
-      {editing && <CategoryDialog key={editing === 'new' ? 'new' : editing.id} cat={editing === 'new' ? null : editing} storeSlug={storeSlug} onClose={() => setEditing(null)} />}
+      {editing && <CategoryDialog key={editing === 'new' ? 'new' : editing.id} cat={editing === 'new' ? null : editing} storeSlug={storeSlug} storeName={storeName} onClose={() => setEditing(null)} />}
       {managing && <ProductsDrawer cat={managing} onClose={() => setManaging(null)} />}
       <ConfirmDialog open={!!deleting} onClose={() => setDeleting(null)} danger title="Apagar categoria?" confirmLabel="Apagar" pending={pending}
         text={<>A categoria <strong>{deleting?.name}</strong> será apagada. Os {deleting?.products ?? 0} produtos dela continuam na loja, só que sem categoria.</>}
@@ -100,7 +103,7 @@ export default function CategoriesView({ categories: initial, uncategorized, sto
   )
 }
 
-function CategoryDialog({ cat, storeSlug, onClose }: { cat: Cat | null; storeSlug: string; onClose: () => void }) {
+function CategoryDialog({ cat, storeSlug, storeName, onClose }: { cat: Cat | null; storeSlug: string; storeName: string; onClose: () => void }) {
   const toast = useToast()
   const [pending, start] = useTransition()
   const [name, setName] = useState(cat?.name ?? '')
@@ -110,14 +113,19 @@ function CategoryDialog({ cat, storeSlug, onClose }: { cat: Cat | null; storeSlu
   const [errors, setErrors] = useState<Record<string, string>>({})
   const [preview, setPreview] = useState<string | null>(cat?.imageUrl ?? null)
   const [remove, setRemove] = useState(false)
+  const [seo, setSeo] = useState<SeoValues>({ title: cat?.seoTitle ?? '', description: cat?.seoDescription ?? '', keywords: cat?.seoKeywords ?? '' })
+  const [seoOpen, setSeoOpen] = useState(false)
+  const autoSeo = useMemo(() => suggestCategorySeo({ name: name || 'Categoria', storeName, count: cat?.activeProducts }), [name, storeName, cat?.activeProducts])
+  const seoNow = seoScore({ title: seo.title || autoSeo.title, description: seo.description || autoSeo.description, keywords: parseKeywords(seo.keywords || autoSeo.keywords) })
   const Err = ({ k }: { k: string }) => errors[k] ? <p className="mt-1.5 flex items-center gap-1.5 text-xs font-medium text-rose-600"><IconAlert className="size-3.5" />{errors[k]}</p> : null
   return (
-    <Dialog open onClose={onClose} title={cat ? 'Editar categoria' : 'Nova categoria'}>
+    <Dialog open onClose={onClose} wide title={cat ? 'Editar categoria' : 'Nova categoria'}>
       <form className="space-y-4" noValidate onSubmit={(e) => {
         e.preventDefault()
         const fd = new FormData(e.currentTarget)
         fd.set('active', active ? '1' : '0')
         if (remove) fd.set('removeImage', '1')
+        fd.set('seoTitle', seo.title); fd.set('seoDescription', seo.description); fd.set('seoKeywords', seo.keywords)
         start(async () => {
           const r = await saveCategoryAction(cat?.id ?? null, fd)
           setErrors(r.errors || {})
@@ -153,6 +161,18 @@ function CategoryDialog({ cat, storeSlug, onClose }: { cat: Cat | null; storeSlu
             </label>
             {preview && !remove && <button type="button" onClick={() => setRemove(true)} className="text-sm font-medium text-rose-600 hover:underline">Remover</button>}
           </div>
+        </div>
+        <div>
+          <button type="button" onClick={() => setSeoOpen((o) => !o)} aria-expanded={seoOpen}
+            className="flex w-full items-center justify-between rounded-xl bg-slate-50 px-4 py-3 text-left ring-1 ring-slate-200/70 transition hover:bg-slate-100">
+            <span className="text-sm font-medium text-slate-800">SEO no Google <span className="font-normal text-slate-500">· nota {seoNow.score}</span></span>
+            <span className={`text-slate-400 transition ${seoOpen ? 'rotate-180' : ''}`} aria-hidden>▾</span>
+          </button>
+          {seoOpen && (
+            <div className="subir mt-3">
+              <SeoPanel values={seo} onChange={setSeo} auto={autoSeo} url={storeUrl({ slug: storeSlug }, `/c/${slug || 'categoria'}`)} siteName={storeName} imageUrl={preview && !remove ? preview : null} errors={errors} />
+            </div>
+          )}
         </div>
         <div className="flex items-center justify-between rounded-xl bg-slate-50 px-4 py-3 ring-1 ring-slate-200/70">
           <span className="text-sm font-medium text-slate-800">{active ? 'Visível na loja' : 'Escondida da loja'}</span>

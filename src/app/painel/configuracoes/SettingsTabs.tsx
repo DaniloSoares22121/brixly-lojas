@@ -2,10 +2,11 @@
 
 import Link from 'next/link'
 import { usePathname } from 'next/navigation'
-import { IconCard, IconPercent, IconStore, IconTruck, IconUser } from '@/components/icons'
+import { IconCard, IconPercent, IconSearch, IconStore, IconTruck, IconUser } from '@/components/icons'
 
 const TABS = [
   { href: '/painel/configuracoes/loja', label: 'Aparência', Icon: IconStore },
+  { href: '/painel/configuracoes/seo', label: 'SEO', Icon: IconSearch },
   { href: '/painel/configuracoes/conta', label: 'Minha conta', Icon: IconUser },
   { href: '/painel/configuracoes/pagamentos', label: 'Pagamentos', Icon: IconCard },
   { href: '/painel/configuracoes/fornecedor', label: 'Fornecedor', Icon: IconTruck },

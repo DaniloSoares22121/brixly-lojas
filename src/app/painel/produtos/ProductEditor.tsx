@@ -10,6 +10,9 @@ import { formatCents, maskMoneyInput, parseMoneyToCents, slugify } from '@/lib/f
 import { DEFAULT_PRICING, effectivePrice, profitOf, type PricingRule } from '@/lib/pricing'
 import { htmlToText, toDisplayHtml } from '@/lib/richtext'
 import ProductViewDrawer from './ProductViewDrawer'
+import SeoPanel, { type SeoValues } from '@/components/painel/SeoPanel'
+import { suggestProductSeo } from '@/lib/seo'
+import { productPath, storeUrl } from '@/lib/storefront/links'
 import CustomArtworkCard from './CustomArtworkCard'
 import {
   addVideoLinkAction, createCustomAction, deleteImageAction, deleteProductAction, duplicateProductAction, reorderImagesAction, replaceImageAction, saveProductAction, saveVariantsAction, updateMediaAction,
@@ -22,6 +25,7 @@ export type EditorProduct = {
   media: EditorMedia[]
   variants: { id: string; name: string; sku: string | null; priceCents: number | null; stock: number | null; active: boolean }[]
   views: number; sold: number
+  seoTitle?: string; seoDescription?: string; seoKeywords?: string; colors?: string[]
 }
 
 const money = (c: number | null | undefined) => (c != null ? maskMoneyInput(String(c)) : '')
@@ -306,7 +310,7 @@ function MediaManager({ productId, media: initial, queued, onQueue }: { productI
 // ---------- Editor ----------
 type VariantRow = { id: string; name: string; sku: string; price: string; stock: string; active: boolean }
 
-export default function ProductEditor({ product, categories, rule, isNew, storeName }: { product: EditorProduct | null; categories: { id: string; name: string }[]; rule: PricingRule; isNew?: boolean; storeName: string }) {
+export default function ProductEditor({ product, categories, rule, isNew, storeName, storeSlug }: { product: EditorProduct | null; categories: { id: string; name: string }[]; rule: PricingRule; isNew?: boolean; storeName: string; storeSlug?: string }) {
   const toast = useToast()
   const router = useRouter()
   const p = product
@@ -326,6 +330,7 @@ export default function ProductEditor({ product, categories, rule, isNew, storeN
   const [stock, setStock] = useState(p?.stock != null ? String(p.stock) : '')
   const [variants, setVariants] = useState<VariantRow[]>((p?.variants || []).map((v) => ({ id: v.id, name: v.name, sku: v.sku ?? '', price: money(v.priceCents), stock: v.stock != null ? String(v.stock) : '', active: v.active })))
   const [variantsDirty, setVariantsDirty] = useState(false)
+  const [seo, setSeo] = useState<SeoValues>({ title: p?.seoTitle ?? '', description: p?.seoDescription ?? '', keywords: p?.seoKeywords ?? '' })
   const [queued, setQueued] = useState<File[]>([])
   const [confirmDelete, setConfirmDelete] = useState(false)
   const [viewing, setViewing] = useState(false)
@@ -357,7 +362,7 @@ export default function ProductEditor({ product, categories, rule, isNew, storeN
   function submit(e: React.FormEvent<HTMLFormElement>) {
     e.preventDefault()
     const fd = new FormData()
-    Object.entries({ title, description, sku, categoryId, priceMode, price: priceMode === 'manual' ? price : '', compareAt, cost, stock, active: active ? '1' : '0' }).forEach(([k, v]) => fd.set(k, v))
+    Object.entries({ title, description, sku, categoryId, priceMode, price: priceMode === 'manual' ? price : '', compareAt, cost, stock, active: active ? '1' : '0', seoTitle: seo.title, seoDescription: seo.description, seoKeywords: seo.keywords }).forEach(([k, v]) => fd.set(k, v))
     start(async () => {
       const r = await saveProductAction(p?.id ?? null, fd)
       setErrors(r.errors || {})
@@ -382,9 +387,12 @@ export default function ProductEditor({ product, categories, rule, isNew, storeN
     })
   }
 
-  const seoTitle = `${title || 'Nome do produto'} | ${storeName}`
-  const seoDesc = htmlToText(description).slice(0, 155) || 'A descrição do produto aparece aqui no Google.'
-  const seoUrl = `${slugify(storeName)}.lojas.brixly.com.br › produto › ${slugify(title) || 'nome-do-produto'}`
+  const categoryName = categories.find((c) => c.id === categoryId)?.name ?? null
+  const bodyText = htmlToText(description)
+  const autoSeo = useMemo(() => suggestProductSeo({ title: title || 'Nome do produto', description: bodyText, categoryName, storeName, colors: p?.colors }), [title, bodyText, categoryName, storeName, p?.colors])
+  const shopSlug = storeSlug || slugify(storeName) || 'sua-loja'
+  const publicUrl = storeUrl({ slug: shopSlug }, productPath({ id: p?.id ?? 'novo', title: title || 'produto' }))
+  const visibleMedia = (p?.media || []).filter((m) => !m.hidden && m.kind === 'IMAGE')
 
   return (
     <div className="subir pb-24">
@@ -461,16 +469,8 @@ export default function ProductEditor({ product, categories, rule, isNew, storeN
             </Card>
           )}
 
-          <Card>
-            <CardHeader title="Como aparece no Google" subtitle="Prévia gerada a partir do título e da descrição" />
-            <div className="p-5">
-              <div className="rounded-xl bg-white p-4 ring-1 ring-slate-200">
-                <p className="truncate text-xs text-slate-600">{seoUrl}</p>
-                <p className="mt-1 truncate text-lg text-[#1a0dab] dark:text-indigo-300">{seoTitle}</p>
-                <p className="mt-1 line-clamp-2 text-sm text-slate-600">{preview.value ? `${formatCents(preview.value)} — ` : ''}{seoDesc}</p>
-              </div>
-            </div>
-          </Card>
+          <SeoPanel values={seo} onChange={(v) => { setSeo(v); setDirty(true) }} auto={autoSeo} url={publicUrl} siteName={storeName} errors={errors}
+            imageUrl={visibleMedia[0]?.url ?? null} images={visibleMedia.length} bodyLength={bodyText.length} priceLabel={preview.value ? formatCents(preview.value) : null} />
         </div>
 
         <div className="min-w-0 space-y-6">

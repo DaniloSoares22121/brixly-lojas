@@ -29,11 +29,11 @@ export default function ProductCard({ p, href, slug, pix, priority, sizes = '(mi
 }) {
   const off = discountOf(p.priceCents, p.compareAtCents)
   return (
-    <article className="group relative flex h-full flex-col rounded-[var(--raio)] bg-white p-2.5 ring-1 ring-gray-200 transition hover:shadow-lg hover:ring-gray-300 sm:p-3">
-      <Link href={href} className="relative block aspect-[var(--card-ratio)] overflow-hidden rounded-[var(--raio-sm)] bg-white" aria-label={p.title}>
+    <article className="group relative flex h-full flex-col rounded-[var(--raio)] bg-white p-2.5 ring-1 ring-gray-200 transition duration-300 hover:-translate-y-1 hover:shadow-[0_18px_40px_-18px_rgba(0,0,0,.35)] hover:ring-gray-300 motion-reduce:hover:translate-y-0 sm:p-3">
+      <Link href={href} className="estudio brilho relative block aspect-[var(--card-ratio)] overflow-hidden rounded-[var(--raio-sm)]" aria-label={p.title}>
         {p.image ? (
           <>
-            <Image src={p.image.url} alt={p.image.alt || p.title} fill sizes={sizes} priority={priority} className={`object-contain transition duration-300 ${p.image2 ? 'lg:group-hover:opacity-0' : 'group-hover:scale-[1.03]'}`} />
+            <Image src={p.image.url} alt={p.image.alt || p.title} fill sizes={sizes} priority={priority} className={`object-contain transition duration-500 ${p.image2 ? 'lg:group-hover:opacity-0' : 'group-hover:scale-[1.06]'}`} />
             {p.image2 && <Image src={p.image2.url} alt="" fill sizes={sizes} className="hidden object-contain opacity-0 transition duration-300 lg:block lg:group-hover:opacity-100" />}
           </>
         ) : (
@@ -42,7 +42,7 @@ export default function ProductCard({ p, href, slug, pix, priority, sizes = '(mi
         {p.soldOut ? (
           <span className="absolute left-0 top-0 rounded-br-[var(--raio-sm)] bg-gray-800 px-2 py-1 text-[11px] font-bold text-white">Esgotado</span>
         ) : off > 0 ? (
-          <span className="absolute left-0 top-0 rounded-br-[var(--raio-sm)] bg-[var(--destaque)] px-2 py-1 text-[11px] font-bold text-[var(--destaque-fg)]">-{off}%</span>
+          <span className="selo-pulsa absolute left-0 top-0 rounded-br-[var(--raio-sm)] bg-[var(--destaque)] px-2 py-1 text-[11px] font-bold text-[var(--destaque-fg)] shadow-sm">-{off}%</span>
         ) : null}
       </Link>
       <div className="mt-2.5 flex flex-1 flex-col">

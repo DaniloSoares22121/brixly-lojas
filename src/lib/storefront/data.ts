@@ -37,6 +37,7 @@ export const getStore = cache(async (slug: string) => {
       id: true, slug: true, name: true, status: true, logoUrl: true, brandColor: true, tagline: true, contactWhatsapp: true, contactInstagram: true,
       manualShippingCents: true, defaultPaymentProvider: true, announcement: true,
       logoLightUrl: true, faviconUrl: true, shareImageUrl: true, accentColor: true, bgColor: true, cornerStyle: true, cardShape: true, fontFamily: true,
+      seoTitle: true, seoDescription: true, seoKeywords: true,
     },
   })
 })
@@ -55,12 +56,15 @@ export const getCategories = cache(async (storeId: string) => {
     where: { storeId, active: true, products: { some: live } },
     orderBy: [{ position: 'asc' }, { name: 'asc' }],
     select: {
-      id: true, name: true, slug: true, imageUrl: true,
+      id: true, name: true, slug: true, imageUrl: true, seoTitle: true, seoDescription: true, seoKeywords: true,
       _count: { select: { products: { where: live } } },
       products: { where: { ...live, images: { some: { hidden: false, kind: 'IMAGE' } } }, orderBy: { createdAt: 'desc' }, take: 1, select: { images: { where: { hidden: false, kind: 'IMAGE' }, orderBy: { position: 'asc' }, take: 1, select: { url: true } } } },
     },
   })
-  return rows.map((c) => ({ id: c.id, name: c.name, slug: c.slug, count: c._count.products, image: c.imageUrl || c.products[0]?.images[0]?.url || null }))
+  return rows.map((c) => ({
+    id: c.id, name: c.name, slug: c.slug, count: c._count.products, image: c.imageUrl || c.products[0]?.images[0]?.url || null,
+    seo: { seoTitle: c.seoTitle, seoDescription: c.seoDescription, seoKeywords: c.seoKeywords },
+  }))
 })
 export type PublicCategory = Awaited<ReturnType<typeof getCategories>>[number]
 
@@ -176,6 +180,7 @@ export async function getProduct(storeId: string, id: string) {
     where: { id, storeId, active: true, supplierRemovedAt: null },
     select: {
       id: true, title: true, description: true, priceCents: true, compareAtCents: true, stock: true, categoryId: true,
+      seoTitle: true, seoDescription: true, seoKeywords: true, sku: true,
       category: { select: { name: true, slug: true, active: true } },
       images: { where: { hidden: false }, orderBy: { position: 'asc' }, select: { id: true, kind: true, url: true, posterUrl: true, width: true, height: true, alt: true } },
       variants: { where: { active: true }, orderBy: { position: 'asc' }, select: { id: true, name: true, color: true, size: true, priceCents: true, stock: true } },
@@ -189,4 +194,17 @@ export async function relatedProducts(storeId: string, productId: string, catego
     orderBy: { createdAt: 'desc' }, take: 12, select: cardSelect,
   })
   return rows.map(toCard)
+}
+
+/**
+ * Prova social REAL do produto: visitantes únicos nas últimas 24 h e unidades vendidas (pedidos pagos).
+ * Nunca inventa número: a página só mostra quando passa de um mínimo.
+ */
+export async function productPulse(storeId: string, productId: string) {
+  const since = new Date(Date.now() - 86_400_000)
+  const [visitors, sold] = await Promise.all([
+    prisma.storeEvent.findMany({ where: { storeId, productId, type: 'VIEW', createdAt: { gte: since } }, distinct: ['visitorHash'], select: { visitorHash: true }, take: 1000 }),
+    prisma.orderItem.aggregate({ where: { productId, order: { storeId, status: 'PAID' } }, _sum: { quantity: true } }),
+  ])
+  return { visitors24h: visitors.length, sold: sold._sum.quantity ?? 0 }
 }

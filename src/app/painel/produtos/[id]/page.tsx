@@ -27,6 +27,7 @@ export default async function ProductPage({ params }: { params: Promise<{ id: st
     <ProductEditor
       rule={ruleFromStore(store)}
       storeName={store.name}
+      storeSlug={store.slug}
       categories={categories}
       product={{
         id: p.id, title: p.title, description: p.description ?? '', sku: p.sku ?? '', source: p.source, deletable: p.source === 'MANUAL' || !p.supplierRef,
@@ -38,6 +39,8 @@ export default async function ProductPage({ params }: { params: Promise<{ id: st
         media: p.images.map((i) => ({ id: i.id, url: i.url, kind: i.kind, posterUrl: i.posterUrl, alt: i.alt, source: i.source, hidden: i.hidden })),
         variants: p.variants.map((v) => ({ id: v.id, name: v.name, sku: v.sku, priceCents: v.priceCents, stock: v.stock, active: v.active })),
         views, sold: sold._sum.quantity ?? 0,
+        seoTitle: p.seoTitle ?? '', seoDescription: p.seoDescription ?? '', seoKeywords: p.seoKeywords ?? '',
+        colors: [...new Set(p.variants.filter((v) => v.active && v.color).map((v) => v.color!))],
       }}
     />
   )

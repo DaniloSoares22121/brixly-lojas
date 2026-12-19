@@ -133,6 +133,11 @@ model Store {
   /// inter | poppins | montserrat | nunito
   fontFamily          String  @default("inter")
 
+  /// SEO da loja (Google/WhatsApp). Nulos = gerado automaticamente (nome + frase). Palavras-chave separadas por vírgula.
+  seoTitle            String?
+  seoDescription      String?
+  seoKeywords         String?
+
   orders          Order[]
   products        Product[]
   categories      Category[]
@@ -252,6 +257,10 @@ model Category {
   position    Int      @default(0)
   /// Categoria de origem no fornecedor (mapeamento automático na sincronização).
   supplierRef String?
+  /// SEO da categoria (nulos = automático) e texto curto mostrado no topo da página da categoria.
+  seoTitle       String?
+  seoDescription String?
+  seoKeywords    String?
   createdAt   DateTime @default(now())
   updatedAt   DateTime @updatedAt
 
@@ -307,6 +316,10 @@ model Product {
   isCustom          Boolean                 @default(false)
   /// Por que o personalizado saiu do ar sozinho (peça base fora do catálogo, local de impressão desativado…). Nulo = ok.
   customIssue       String?
+  /// SEO do produto (nulos = automático a partir do título/descrição). A sincronização do fornecedor nunca mexe aqui.
+  seoTitle          String?
+  seoDescription    String?
+  seoKeywords       String?
   createdAt         DateTime                @default(now())
   updatedAt         DateTime                @updatedAt
 

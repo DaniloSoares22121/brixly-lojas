@@ -7,8 +7,11 @@ import ProductCard from '@/components/loja/ProductCard'
 import Shelf, { ShelfItem } from '@/components/loja/Shelf'
 import { IconStore } from '@/components/icons'
 import { categoryShelf, getBanners, getCategories, getPayMethods, getStore, homeSections, storeRef, type ProductCard as Card } from '@/lib/storefront/data'
-import { productPath, storeHref } from '@/lib/storefront/links'
 import { isExternalLink } from '@/lib/storefront/appearance'
+import { productPath, STORE_PUBLIC_ORIGIN, storeHref, storeUrl } from '@/lib/storefront/links'
+import { effectiveSeo, suggestStoreSeo } from '@/lib/seo'
+import JsonLd from '@/components/loja/JsonLd'
+import Reveal from '@/components/loja/Reveal'
 
 export const dynamic = 'force-dynamic'
 
@@ -17,7 +20,9 @@ type Props = { params: Promise<{ loja: string }>; searchParams: Promise<{ q?: st
 export async function generateMetadata({ params }: Props): Promise<Metadata> {
   const store = await getStore((await params).loja)
   if (!store) return {}
-  return { title: { absolute: store.tagline ? `${store.name} · ${store.tagline}` : store.name } }
+  const cats = await getCategories(store.id)
+  const seo = effectiveSeo(store, suggestStoreSeo({ name: store.name, tagline: store.tagline, categories: cats.map((c) => c.name) }))
+  return { title: { absolute: seo.title } }
 }
 
 export default async function LojaHome({ params, searchParams }: Props) {
@@ -47,8 +52,20 @@ export default async function LojaHome({ params, searchParams }: Props) {
   const showcase = (sections.offers.length ? sections.offers : sections.news).filter((p) => p.image).slice(0, 3)
   const empty = !sections.news.length
 
+  const home = storeUrl(store, '/')
+  const ld = [
+    { '@context': 'https://schema.org', '@type': 'WebSite', name: store.name, url: home, potentialAction: { '@type': 'SearchAction', target: `${storeUrl(store, '/busca')}?q={search_term_string}`, 'query-input': 'required name=search_term_string' } },
+    {
+      '@context': 'https://schema.org', '@type': 'OnlineStore', name: store.name, url: home, ...(store.tagline ? { slogan: store.tagline } : {}),
+      ...(store.logoUrl ? { logo: `${STORE_PUBLIC_ORIGIN}${store.logoUrl}` } : {}),
+      sameAs: store.contactInstagram ? [`https://instagram.com/${store.contactInstagram}`] : undefined,
+      ...(store.contactWhatsapp ? { contactPoint: { '@type': 'ContactPoint', contactType: 'customer service', telephone: `+55${store.contactWhatsapp}`, availableLanguage: 'Portuguese' } } : {}),
+    },
+  ]
+
   return (
     <div className="mx-auto max-w-7xl px-4 sm:px-6">
+      <JsonLd data={ld} />
       <h1 className="sr-only">{store.name}</h1>
       <div className="pt-4 sm:pt-6">
         {slides.length ? (
@@ -56,18 +73,19 @@ export default async function LojaHome({ params, searchParams }: Props) {
         ) : (
           // Sem banner cadastrado: banner automático com a cor, a frase e alguns produtos da loja.
           <section className="relative overflow-hidden rounded-xl bg-[var(--loja)] text-[var(--loja-fg)] sm:rounded-2xl">
-            <div className="pointer-events-none absolute -right-24 -top-24 size-80 rounded-full bg-white/10" aria-hidden />
-            <div className="pointer-events-none absolute -bottom-32 left-1/3 size-72 rounded-full bg-black/10" aria-hidden />
+            <div className="blob pointer-events-none absolute -right-24 -top-24 size-80 rounded-full bg-white/10 blur-sm" aria-hidden />
+            <div className="blob blob-2 pointer-events-none absolute -bottom-32 left-1/3 size-72 rounded-full bg-black/10" aria-hidden />
+            <div className="blob blob-3 pointer-events-none absolute -left-16 top-8 size-40 rounded-full bg-white/10" aria-hidden />
             <div className="relative grid items-center gap-6 px-6 py-8 sm:px-10 sm:py-10 md:grid-cols-[1.1fr_1fr]">
               <div>
-                <p className="text-xs font-bold uppercase tracking-[0.2em] opacity-80">{sections.offers.length ? 'Ofertas da semana' : 'Novidades na loja'}</p>
-                <p className="mt-2 text-3xl font-black leading-tight tracking-tight sm:text-4xl lg:text-5xl">{store.tagline || `Bem-vindo à ${store.name}`}</p>
-                <Link href={storeHref(ref, '/busca')} className="mt-6 inline-flex rounded-lg bg-white px-6 py-3 text-sm font-bold text-gray-900 shadow-lg transition hover:translate-y-[-1px]">Ver produtos</Link>
+                <p className="subir inline-flex items-center gap-2 rounded-full bg-white/15 px-3 py-1 text-xs font-bold uppercase tracking-[0.2em] backdrop-blur-sm"><span className="ao-vivo size-1.5 rounded-full bg-white" aria-hidden />{sections.offers.length ? 'Ofertas da semana' : 'Novidades na loja'}</p>
+                <p className="subir mt-3 text-3xl font-black leading-tight tracking-tight [animation-delay:80ms] sm:text-4xl lg:text-5xl">{store.tagline || `Bem-vindo à ${store.name}`}</p>
+                <Link href={storeHref(ref, '/busca')} className="subir group/cta mt-6 inline-flex items-center gap-2 rounded-lg bg-white px-6 py-3 text-sm font-bold text-gray-900 shadow-lg transition [animation-delay:160ms] hover:-translate-y-0.5 hover:shadow-xl">Ver produtos <span aria-hidden className="transition group-hover/cta:translate-x-1">→</span></Link>
               </div>
               {showcase.length > 0 && (
                 <div className="hidden grid-cols-3 gap-3 md:grid">
                   {showcase.map((p, k) => (
-                    <Link key={p.id} href={storeHref(ref, productPath(p))} className={`relative aspect-[3/4] overflow-hidden rounded-xl bg-white shadow-xl ${k === 1 ? '-translate-y-3' : 'translate-y-3'}`}>
+                    <Link key={p.id} href={storeHref(ref, productPath(p))} className={`${k === 1 ? '-mt-6' : 'mt-6'} boiar ${k === 1 ? 'boiar-2' : k === 2 ? 'boiar-3' : ''} estudio relative aspect-[3/4] overflow-hidden rounded-xl shadow-xl ring-1 ring-white/40`}>
                       <Image src={p.image!.url} alt={p.title} fill sizes="180px" priority className="object-contain p-2" />
                     </Link>
                   ))}
@@ -79,12 +97,13 @@ export default async function LojaHome({ params, searchParams }: Props) {
       </div>
 
       {categories.length > 0 && (
+        <Reveal>
         <nav aria-label="Atalhos de categorias" className="mt-8">
-          <ul className="-mx-4 flex gap-4 overflow-x-auto px-4 pb-2 [scrollbar-width:none] sm:mx-0 sm:flex-wrap sm:justify-center sm:gap-6 sm:px-0 [&::-webkit-scrollbar]:hidden">
+          <ul className="reveal-stagger -mx-4 flex gap-4 overflow-x-auto px-4 pb-2 [scrollbar-width:none] sm:mx-0 sm:flex-wrap sm:justify-center sm:gap-6 sm:px-0 [&::-webkit-scrollbar]:hidden">
             {categories.map((c) => (
               <li key={c.id} className="shrink-0">
                 <Link href={storeHref(ref, `/c/${c.slug}`)} className="group flex w-20 flex-col items-center gap-2 text-center sm:w-24">
-                  <span className="relative size-20 overflow-hidden rounded-full bg-white ring-2 ring-gray-200 transition group-hover:ring-[var(--loja)] sm:size-24">
+                  <span className="estudio relative size-20 overflow-hidden rounded-full ring-2 ring-gray-200 transition duration-300 group-hover:-translate-y-1 group-hover:ring-[3px] group-hover:ring-[var(--loja)] group-hover:shadow-lg sm:size-24">
                     {c.image ? <Image src={c.image} alt="" fill sizes="96px" className="object-contain p-1.5" /> : <span className="grid h-full place-items-center text-gray-300"><IconStore className="size-7" /></span>}
                   </span>
                   <span className="line-clamp-2 text-xs font-semibold text-gray-800 group-hover:text-[var(--loja-ink)] sm:text-sm">{c.name}</span>
@@ -93,6 +112,7 @@ export default async function LojaHome({ params, searchParams }: Props) {
             ))}
           </ul>
         </nav>
+        </Reveal>
       )}
 
       {empty && (

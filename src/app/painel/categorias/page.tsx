@@ -25,8 +25,9 @@ export default async function CategoriasPage() {
   return (
     <CategoriesView
       storeSlug={store.slug}
+      storeName={store.name}
       uncategorized={uncategorized}
-      categories={cats.map((c) => ({ id: c.id, name: c.name, slug: c.slug, imageUrl: c.imageUrl, active: c.active, fromSupplier: !!c.supplierRef, products: total.get(c.id)?.all ?? 0, activeProducts: total.get(c.id)?.active ?? 0 }))}
+      categories={cats.map((c) => ({ id: c.id, name: c.name, slug: c.slug, imageUrl: c.imageUrl, active: c.active, fromSupplier: !!c.supplierRef, products: total.get(c.id)?.all ?? 0, activeProducts: total.get(c.id)?.active ?? 0, seoTitle: c.seoTitle ?? '', seoDescription: c.seoDescription ?? '', seoKeywords: c.seoKeywords ?? '' }))}
     />
   )
 }

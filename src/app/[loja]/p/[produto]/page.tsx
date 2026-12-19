@@ -6,9 +6,11 @@ import ProductBuy from '@/components/loja/ProductBuy'
 import ProductCard from '@/components/loja/ProductCard'
 import Shelf, { ShelfItem } from '@/components/loja/Shelf'
 import { IconChevronRight } from '@/components/icons'
-import { getPayMethods, getProduct, getStore, relatedProducts, storeRef } from '@/lib/storefront/data'
+import { getPayMethods, getProduct, getStore, productPulse, relatedProducts, storeRef } from '@/lib/storefront/data'
 import { productIdFromParam, productPath, STORE_PUBLIC_ORIGIN, storeHref, storeUrl } from '@/lib/storefront/links'
 import { htmlToText, toDisplayHtml } from '@/lib/richtext'
+import { effectiveSeo, suggestProductSeo } from '@/lib/seo'
+import JsonLd, { breadcrumbLd } from '@/components/loja/JsonLd'
 
 export const dynamic = 'force-dynamic'
 
@@ -23,18 +25,25 @@ async function load(params: Props['params']) {
   return product ? { store, product, param: produto } : null
 }
 
+function productSeo(store: { name: string; seoTitle?: string | null }, product: NonNullable<Awaited<ReturnType<typeof getProduct>>>) {
+  const colors = [...new Set(product.variants.map((v) => v.color).filter((c): c is string => !!c))]
+  return effectiveSeo(product, suggestProductSeo({ title: product.title, description: htmlToText(toDisplayHtml(product.description)), categoryName: product.category?.name, storeName: store.name, colors }))
+}
+
 export async function generateMetadata({ params }: Props): Promise<Metadata> {
   const r = await load(params)
   if (!r) return { title: 'Produto não encontrado', robots: { index: false, follow: false } }
   const { store, product } = r
-  const description = htmlToText(toDisplayHtml(product.description)).slice(0, 160) || `${product.title} na ${store.name}.`
+  const seo = productSeo(store, product)
+  const description = seo.description
   const img = product.images.find((m) => m.kind === 'IMAGE')
   const url = storeUrl(store, productPath(product))
   return {
-    title: product.title,
+    title: { absolute: seo.title },
     description,
+    ...(seo.keywords.length ? { keywords: seo.keywords } : {}),
     alternates: { canonical: url },
-    openGraph: { type: 'website', url, title: product.title, description, siteName: store.name, ...(img ? { images: [{ url: `${STORE_PUBLIC_ORIGIN}${img.url}`, width: img.width ?? undefined, height: img.height ?? undefined }] } : {}) },
+    openGraph: { type: 'website', url, title: seo.title, description, siteName: store.name, ...(img ? { images: [{ url: `${STORE_PUBLIC_ORIGIN}${img.url}`, width: img.width ?? undefined, height: img.height ?? undefined }] } : {}) },
   }
 }
 
@@ -55,16 +64,26 @@ export default async function ProdutoPage({ params }: Props) {
   const prices = product.variants.map((v) => v.priceCents ?? product.priceCents)
   const offerPrice = prices.length ? Math.min(...prices) : product.priceCents
   const inStock = product.variants.length ? product.variants.some((v) => v.stock !== 0) : product.stock !== 0
+  const productUrl = storeUrl(store, productPath(product))
+  const seo = productSeo(store, product)
   const jsonLd = {
-    '@context': 'https://schema.org', '@type': 'Product', name: product.title, description: htmlToText(desc).slice(0, 500) || undefined,
+    '@context': 'https://schema.org', '@type': 'Product', name: product.title, description: htmlToText(desc).slice(0, 500) || seo.description,
+    ...(product.sku ? { sku: product.sku } : {}), brand: { '@type': 'Brand', name: store.name },
+    ...(product.category?.active ? { category: product.category.name } : {}),
+    ...(seo.keywords.length ? { keywords: seo.keywords.join(', ') } : {}),
     image: media.filter((m) => m.kind === 'IMAGE').slice(0, 5).map((m) => `${STORE_PUBLIC_ORIGIN}${m.url}`),
-    offers: { '@type': 'Offer', priceCurrency: 'BRL', price: (offerPrice / 100).toFixed(2), availability: inStock ? 'https://schema.org/InStock' : 'https://schema.org/OutOfStock', url: storeUrl(store, productPath(product)) },
+    offers: { '@type': 'Offer', priceCurrency: 'BRL', price: (offerPrice / 100).toFixed(2), availability: inStock ? 'https://schema.org/InStock' : 'https://schema.org/OutOfStock', url: productUrl, seller: { '@type': 'Organization', name: store.name } },
   }
+  const crumbs = breadcrumbLd([
+    { name: store.name, url: storeUrl(store, '/') },
+    ...(product.category?.active ? [{ name: product.category.name, url: storeUrl(store, `/c/${product.category.slug}`) }] : []),
+    { name: product.title, url: productUrl },
+  ])
 
-  const pay = await getPayMethods(store.id, store.defaultPaymentProvider)
+  const [pay, pulse] = await Promise.all([getPayMethods(store.id, store.defaultPaymentProvider), productPulse(store.id, product.id)])
   return (
     <div className="mx-auto max-w-7xl px-4 sm:px-6">
-      <script type="application/ld+json" dangerouslySetInnerHTML={{ __html: JSON.stringify(jsonLd).replace(/</g, '\\u003c') }} />
+      <JsonLd data={[jsonLd, crumbs]} />
       <nav aria-label="Você está em" className="flex flex-wrap items-center gap-1 py-4 text-xs text-gray-500">
         <Link href={storeHref(ref)} className="hover:text-gray-900 hover:underline">Início</Link>
         {product.category?.active && (
@@ -80,6 +99,16 @@ export default async function ProdutoPage({ params }: Props) {
         <Gallery items={media} title={product.title} />
         <div>
           <h1 className="text-xl font-bold leading-snug tracking-tight text-gray-900 sm:text-2xl">{product.title}</h1>
+          {(pulse.visitors24h >= 5 || pulse.sold >= 3) && (
+            <div className="subir mt-3 flex flex-wrap gap-2 text-xs font-semibold">
+              {pulse.visitors24h >= 5 && (
+                <span className="inline-flex items-center gap-2 rounded-full bg-rose-50 px-3 py-1.5 text-rose-700 ring-1 ring-rose-100">
+                  <span className="ao-vivo size-2 rounded-full bg-rose-500" aria-hidden />{pulse.visitors24h} pessoas viram nas últimas 24 h
+                </span>
+              )}
+              {pulse.sold >= 3 && <span className="inline-flex items-center gap-1.5 rounded-full bg-amber-50 px-3 py-1.5 text-amber-800 ring-1 ring-amber-100"><span aria-hidden>★</span>{pulse.sold} vendidos</span>}
+            </div>
+          )}
           <div className="mt-4">
             <ProductBuy
               slug={store.slug}
