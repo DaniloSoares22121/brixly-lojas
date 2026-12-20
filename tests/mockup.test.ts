@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import sharp from 'sharp'
-import { BASE_SIZE, fitInBox, garmentKindOf, hasSide, matchColor, printBox, sideOf, sidesFor } from '@/lib/mockup-shapes'
+import { BASE_SIZE, fitInBox, garmentKindOf, hasSide, matchColor, mockupColorOf, printBox, sideOf, sidesFor } from '@/lib/mockup-shapes'
 import { composeMockup } from '@/lib/mockup-render'
 import { renderMockup } from '@/lib/mockup'
 
@@ -97,4 +97,20 @@ describe('renderMockup', () => {
     expect(data[0]).toBeGreaterThan(150)
     expect(data[1]).toBeLessThan(90)
   }, 30000)
+})
+
+describe('mockupColorOf', () => {
+  const colors = ['Preto', 'Azul Marinho', 'Bordô']
+  it('acha a cor da foto de frente pelo nome da variação ou pelo id do mockup', () => {
+    expect(mockupColorOf('Preto:front', colors)).toBe('Preto')
+    expect(mockupColorOf('bordo:front', colors)).toBe('Bordô')
+    expect(mockupColorOf('marinho:front', colors)).toBe('Azul Marinho')
+  })
+  it('ignora costas, detalhe, arte, cor que não está à venda e foto sem chave', () => {
+    expect(mockupColorOf('Preto:back', colors)).toBeNull()
+    expect(mockupColorOf('Preto:detalhe', colors)).toBeNull()
+    expect(mockupColorOf('todas:arte', colors)).toBeNull()
+    expect(mockupColorOf('Branco:front', colors)).toBeNull()
+    expect(mockupColorOf(null, colors)).toBeNull()
+  })
 })

@@ -1,10 +1,13 @@
 'use client'
 
 import Image from 'next/image'
-import { useRef, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { IconImage, IconPlay } from '@/components/icons'
 
-export type GalleryItem = { id: string; kind: 'IMAGE' | 'VIDEO' | 'EMBED'; url: string; posterUrl: string | null; alt: string | null }
+export type GalleryItem = { id: string; kind: 'IMAGE' | 'VIDEO' | 'EMBED'; url: string; posterUrl: string | null; alt: string | null; color?: string | null }
+
+/** Evento que o seletor de cor (ProductBuy) dispara: a galeria pula para a foto da cor escolhida. */
+export const COLOR_EVENT = 'loja:cor'
 
 /** Só players do YouTube/Vimeo entram como iframe. */
 export function safeEmbed(url: string): string | null {
@@ -36,6 +39,17 @@ function ZoomImage({ src, alt, priority }: { src: string; alt: string; priority:
 export default function Gallery({ items, title }: { items: GalleryItem[]; title: string }) {
   const [i, setI] = useState(0)
   const track = useRef<HTMLDivElement>(null)
+  useEffect(() => {
+    const onColor = (e: Event) => {
+      const n = items.findIndex((m) => m.color && m.color === (e as CustomEvent<string>).detail)
+      if (n < 0) return
+      setI(n)
+      const el = track.current
+      if (el) el.scrollTo({ left: n * el.clientWidth, behavior: 'smooth' })
+    }
+    window.addEventListener(COLOR_EVENT, onColor)
+    return () => window.removeEventListener(COLOR_EVENT, onColor)
+  }, [items])
   if (!items.length) {
     return <div className="grid aspect-square place-items-center rounded-[var(--raio)] bg-gray-50 text-gray-300"><IconImage className="size-14" /></div>
   }

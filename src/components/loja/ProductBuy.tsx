@@ -8,6 +8,7 @@ import { swatchColor } from '@/lib/storefront/filters'
 import { quoteAction, type QuoteSummary } from '@/app/[loja]/actions'
 import { addToCart, openCartDrawer, trackEvent } from './cart-client'
 import { flyToCart } from './fx'
+import { COLOR_EVENT } from './Gallery'
 import { Price } from './ProductCard'
 
 type Variant = { id: string; name: string; color: string | null; size: string | null; priceCents: number | null; stock: number | null }
@@ -24,6 +25,11 @@ export default function ProductBuy({ slug, product, checkoutHref, pix }: {
   const sizes = useMemo(() => [...new Set(vs.map((v) => v.size).filter((s): s is string => !!s))], [vs])
   const named = !colors.length && !sizes.length && vs.length > 0
   const [color, setColor] = useState<string | null>(colors.length === 1 ? colors[0] : null)
+  const pickColor = (c: string) => {
+    setColor(c)
+    setWarn('')
+    window.dispatchEvent(new CustomEvent(COLOR_EVENT, { detail: c }))
+  }
   const [size, setSize] = useState<string | null>(sizes.length === 1 ? sizes[0] : null)
   const [variantId, setVariantId] = useState<string | null>(vs.length === 1 ? vs[0].id : null)
   const [qty, setQty] = useState(1)
@@ -114,13 +120,13 @@ export default function ProductBuy({ slug, product, checkoutHref, pix }: {
               const sw = swatchColor(c)
               const ok = colorOk(c)
               return sw ? (
-                <button key={c} type="button" title={c} aria-label={`${c}${ok ? '' : ' (esgotada)'}`} aria-pressed={color === c} onClick={() => { setColor(c); setWarn('') }}
+                <button key={c} type="button" title={c} aria-label={`${c}${ok ? '' : ' (esgotada)'}`} aria-pressed={color === c} onClick={() => pickColor(c)}
                   className={`relative size-10 rounded-full ring-offset-2 transition focus:outline-none focus-visible:ring-2 focus-visible:ring-[var(--loja)] ${color === c ? 'ring-2 ring-gray-900' : 'ring-1 ring-gray-300 hover:ring-gray-600'} ${ok ? '' : 'opacity-40'}`}
                   style={{ backgroundColor: sw }}>
                   {!ok && <span className="absolute left-1/2 top-1/2 h-px w-11 -translate-x-1/2 -translate-y-1/2 -rotate-45 bg-gray-700" aria-hidden />}
                 </button>
               ) : (
-                <button key={c} type="button" onClick={() => { setColor(c); setWarn('') }} aria-pressed={color === c} className={btn(color === c, ok)}>{c}</button>
+                <button key={c} type="button" onClick={() => pickColor(c)} aria-pressed={color === c} className={btn(color === c, ok)}>{c}</button>
               )
             })}
           </div>
