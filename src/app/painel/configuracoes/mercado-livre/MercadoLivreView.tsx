@@ -18,6 +18,7 @@ const OUTCOME: Record<string, [boolean, string]> = {
   expirou: [false, 'O pedido de conexão expirou. Clique em “Conectar Mercado Livre” de novo.'],
   'outra-loja': [false, 'Essa conta do Mercado Livre já está conectada em outra loja. Desconecte lá antes.'],
   colaborador: [false, 'Entre com a conta principal do Mercado Livre: login de colaborador não pode autorizar.'],
+  reservada: [false, 'Essa conta do Mercado Livre já é usada pelo Financio e não pode ser ligada a uma loja (nada mudou nela). Para conectar outra, saia dela no Mercado Livre e tente de novo.'],
   erro: [false, 'O Mercado Livre não confirmou a conexão. Tente de novo em alguns minutos.'],
 }
 const PHASE: Record<string, string> = { anuncios: 'Lendo seus anúncios…', estoque: 'Acertando estoque e preços…', novos: 'Trazendo anúncios novos com fotos…', publicando: 'Publicando produtos da loja no Mercado Livre…' }

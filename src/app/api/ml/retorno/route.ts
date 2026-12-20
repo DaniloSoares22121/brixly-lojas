@@ -7,12 +7,13 @@ import { encrypt, safeEqual } from '@/lib/crypto'
 import { enqueueMlSync } from '@/lib/jobs'
 import { exchangeCode, MlClient, MlError } from '@/lib/mercadolivre/client'
 import { PENDING_COOKIE, readPending } from '@/lib/mercadolivre/oauth-cookie'
+import { handOverTokens, reservedTokenFile } from '@/lib/mercadolivre/reserved'
 import { publicOrigin } from '@/lib/request'
 import { panelContext } from '@/lib/store-context'
 
 export const dynamic = 'force-dynamic'
 
-type Outcome = 'ok' | 'cancelado' | 'expirou' | 'outra-loja' | 'colaborador' | 'erro'
+type Outcome = 'ok' | 'cancelado' | 'expirou' | 'outra-loja' | 'colaborador' | 'reservada' | 'erro'
 
 export async function GET(req: Request) {
   const back = async (r: Outcome) => {
@@ -34,6 +35,13 @@ export async function GET(req: Request) {
   try {
     const t = await exchangeCode(code, pending.verifier, pending.redirectUri)
     const me = await new MlClient(async () => t.accessToken).me()
+    // Conta que outro sistema nosso usa com este app: não liga aqui e devolve os tokens novos para ele (os dele caíram).
+    const reserved = reservedTokenFile(String(me.id))
+    if (reserved) {
+      try { handOverTokens(reserved, String(me.id), t) } catch (err) { console.error('[mercado livre] conta reservada: tokens não gravados:', (err as Error).message) }
+      await audit({ actor: ctx.actor, action: 'ml.connect.reserved', targetType: 'store', targetId: store.id, summary: `Tentou conectar a conta do Mercado Livre ${me.nickname ?? me.id}, que é usada pelo Financio` })
+      return back('reservada')
+    }
     const data = {
       mlUserId: String(me.id), nickname: me.nickname ?? null, accessTokenEnc: encrypt(t.accessToken), refreshTokenEnc: encrypt(t.refreshToken), expiresAt: t.expiresAt,
       status: 'CONNECTED' as const, lastSyncError: null, lastSyncAt: null,
