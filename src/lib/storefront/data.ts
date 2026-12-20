@@ -182,7 +182,7 @@ export async function getProduct(storeId: string, id: string) {
       id: true, title: true, description: true, priceCents: true, compareAtCents: true, stock: true, categoryId: true,
       seoTitle: true, seoDescription: true, seoKeywords: true, sku: true,
       category: { select: { name: true, slug: true, active: true } },
-      images: { where: { hidden: false }, orderBy: { position: 'asc' }, select: { id: true, kind: true, url: true, posterUrl: true, width: true, height: true, alt: true } },
+      images: { where: { hidden: false }, orderBy: { position: 'asc' }, select: { id: true, kind: true, url: true, posterUrl: true, width: true, height: true, alt: true, mockupKey: true } },
       variants: { where: { active: true }, orderBy: { position: 'asc' }, select: { id: true, name: true, color: true, size: true, priceCents: true, stock: true } },
     },
   })

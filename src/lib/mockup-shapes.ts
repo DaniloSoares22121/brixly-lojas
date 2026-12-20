@@ -61,6 +61,18 @@ export function matchColor(name: string): MockupColor | null {
   return null
 }
 
+/**
+ * Cor da variação que uma foto de mockup mostra de frente, pela chave dela ("Preto:front" ou "preta:front").
+ * null = foto de costas, detalhe, arte ou sem chave: não troca com a cor.
+ */
+export function mockupColorOf(key: string | null | undefined, colors: string[]): string | null {
+  if (!key) return null
+  const [k, side] = key.split(":")
+  if (side !== "front" || !k) return null
+  const t = fold(k).trim()
+  return colors.find((c) => fold(c).trim() === t) ?? colors.find((c) => matchColor(c)?.id === t) ?? null
+}
+
 /** Lado do local de impressão; null = local sem mockup (manga, nuca, barra…). */
 export function sideOf(placementName: string): Side | null {
   const t = fold(placementName)

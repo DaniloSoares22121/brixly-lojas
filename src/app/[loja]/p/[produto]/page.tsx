@@ -11,6 +11,7 @@ import { productIdFromParam, productPath, STORE_PUBLIC_ORIGIN, storeHref, storeU
 import { htmlToText, toDisplayHtml } from '@/lib/richtext'
 import { effectiveSeo, suggestProductSeo } from '@/lib/seo'
 import JsonLd, { breadcrumbLd } from '@/components/loja/JsonLd'
+import { mockupColorOf } from '@/lib/mockup-shapes'
 
 export const dynamic = 'force-dynamic'
 
@@ -55,7 +56,8 @@ export default async function ProdutoPage({ params }: Props) {
   const canonical = productPath(product).slice(3)
   if (decodeURIComponent(r.param) !== canonical) permanentRedirect(storeHref(ref, productPath(product)))
 
-  const media: GalleryItem[] = product.images.map((m) => ({ id: m.id, kind: m.kind, url: m.url, posterUrl: m.posterUrl, alt: m.alt }))
+  const variantColors = [...new Set(product.variants.map((v) => v.color).filter((c): c is string => !!c))]
+  const media: GalleryItem[] = product.images.map((m) => ({ id: m.id, kind: m.kind, url: m.url, posterUrl: m.posterUrl, alt: m.alt, color: mockupColorOf(m.mockupKey, variantColors) }))
   // Fotos primeiro, vídeos depois da primeira foto.
   const firstImage = media.findIndex((m) => m.kind === 'IMAGE')
   if (firstImage > 0) media.unshift(...media.splice(firstImage, 1))
