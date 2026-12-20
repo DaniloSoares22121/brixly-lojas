@@ -23,6 +23,7 @@ export type EditorMedia = { id: string; url: string; kind: 'IMAGE' | 'VIDEO' | '
 export type EditorProduct = {
   id: string; title: string; description: string; sku: string; source: 'SUPPLIER' | 'MANUAL'; deletable?: boolean; artworkable?: boolean; canCreateCustom?: boolean; isCustom?: boolean; customIssue?: string | null; costCents: number | null; priceCents: number; manualPriceCents: number | null
   compareAtCents: number | null; stock: number | null; active: boolean; categoryId: string | null; removed: boolean; supplierRef: string | null
+  mercadoLivre?: { fromMl: boolean; url: string | null } | null
   media: EditorMedia[]
   variants: { id: string; name: string; sku: string | null; priceCents: number | null; stock: number | null; active: boolean }[]
   views: number; sold: number
@@ -404,7 +405,8 @@ export default function ProductEditor({ product, categories, rule, isNew, storeN
           <h2 className="mt-1 truncate text-2xl font-bold tracking-tight text-slate-900" title={title}>{isNew ? 'Novo produto' : title || p!.title}</h2>
           {p && (
             <p className="mt-1.5 flex flex-wrap items-center gap-2 text-xs text-slate-600">
-              {isSupplier ? <Badge tone="violet">Drop System</Badge> : <Badge tone="slate">Criado por você</Badge>}
+              {isSupplier ? <Badge tone="violet">Drop System</Badge> : !p.mercadoLivre?.fromMl && <Badge tone="slate">Criado por você</Badge>}
+              {p.mercadoLivre && <Badge tone="amber">{p.mercadoLivre.fromMl ? 'Veio do Mercado Livre' : 'Ligado ao Mercado Livre'}</Badge>}
               {p.isCustom && <Badge tone="indigo">Personalizado</Badge>}
               {p.removed && <Badge tone="red">Indisponível no fornecedor</Badge>}
               <span>{p.views} visitas · {p.sold} vendidos</span>
@@ -419,6 +421,13 @@ export default function ProductEditor({ product, categories, rule, isNew, storeN
           </div>
         )}
       </div>
+
+      {p?.mercadoLivre?.fromMl && (
+        <p className="mb-6 rounded-xl bg-amber-50 px-4 py-3 text-sm text-amber-900 ring-1 ring-amber-200">
+          Nome, descrição, preço e fotos deste produto seguem o anúncio: mude no Mercado Livre e a loja acompanha. Estoque, categoria e SEO você muda aqui.
+          {p.mercadoLivre.url && <> <a href={p.mercadoLivre.url} target="_blank" rel="noopener" className="font-semibold underline">Abrir o anúncio</a></>}
+        </p>
+      )}
 
       <form ref={formRef} onSubmit={submit} noValidate className="grid gap-6 lg:grid-cols-3 [&>*]:min-w-0">
         <div className="min-w-0 space-y-6 lg:col-span-2">

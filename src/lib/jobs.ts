@@ -15,10 +15,16 @@ export const JOB = {
   /** liga a loja ao catálogo salvo e confere custos da conta dela */
   SUPPLIER_SYNC: 'supplier.sync',
   SUPPLIER_ORDERS: 'supplier.orders',
+  /** anúncios do Mercado Livre ↔ loja (e estoque nos dois lados) */
+  ML_SYNC: 'ml.sync',
+  /** vendas do ML, envio automático ao fornecedor e avisos para o Financio (WhatsApp) */
+  AGENT_TICK: 'agent.tick',
 } as const
 
 export const SYNC_EVERY_MIN = 30
 export const ORDERS_EVERY_MIN = 15
+export const ML_EVERY_MIN = 15
+export const AGENT_EVERY_MIN = 3
 export const STALE_LOCK_MIN = 20
 
 /** Já passou o intervalo desde a última vez? (instantes absolutos, sem fuso). */
@@ -81,6 +87,7 @@ export async function recoverStale(prisma: PrismaClient, now = new Date()) {
   const limit = new Date(now.getTime() - STALE_LOCK_MIN * 60_000)
   const r = await prisma.job.updateMany({ where: { status: 'RUNNING', lockedAt: { lt: limit } }, data: { status: 'PENDING', lockedAt: null, runAt: now } })
   await prisma.supplierConnection.updateMany({ where: { syncing: true, updatedAt: { lt: limit } }, data: { syncing: false } })
+  await prisma.mlConnection.updateMany({ where: { syncing: true, updatedAt: { lt: limit } }, data: { syncing: false } })
   return r.count
 }
 
@@ -113,5 +120,28 @@ export async function scheduleRecurring(prisma: PrismaClient, now = new Date()) 
       n++
     }
   }
+  const mls = await prisma.mlConnection.findMany({ where: { autoSync: true, status: 'CONNECTED', store: { status: 'ACTIVE' } }, select: { storeId: true, lastSyncAt: true } })
+  for (const c of mls) {
+    if (isDue(c.lastSyncAt, now, ML_EVERY_MIN)) {
+      await enqueueMlSync(prisma, c.storeId, now)
+      n++
+    }
+  }
+  // Financio / envio automático: lojas ligadas ao Financio ou com envio automático ao fornecedor.
+  const agents = await prisma.store.findMany({
+    where: { status: 'ACTIVE', OR: [{ agentLink: { isNot: null } }, { supplier: { autoSendOrders: true } }] },
+    select: { id: true },
+  })
+  for (const s of agents) {
+    const last = await prisma.job.findFirst({ where: { type: JOB.AGENT_TICK, storeId: s.id }, orderBy: { createdAt: 'desc' }, select: { createdAt: true } })
+    if (isDue(last?.createdAt, now, AGENT_EVERY_MIN)) {
+      await enqueueAgentTick(prisma, s.id, now)
+      n++
+    }
+  }
   return n
 }
+
+export const enqueueAgentTick = (prisma: PrismaClient, storeId: string, runAt = new Date()) => enqueue(prisma, { type: JOB.AGENT_TICK, storeId, dedupeKey: `agent:${storeId}`, runAt, maxAttempts: 1 })
+
+export const enqueueMlSync = (prisma: PrismaClient, storeId: string, runAt = new Date()) => enqueue(prisma, { type: JOB.ML_SYNC, storeId, dedupeKey: `ml:${storeId}`, runAt })

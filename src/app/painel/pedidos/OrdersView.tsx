@@ -22,8 +22,10 @@ type Row = {
 
 const TABS: (Stage | '')[] = ['', 'AGUARDANDO_PAGAMENTO', 'PAGO', 'NO_FORNECEDOR', 'ENVIADO', 'ENTREGUE', 'CANCELADO', 'ESTORNADO']
 
-export default function OrdersView({ orders, counts, filters, total, page, perPage }: {
+export default function OrdersView({ orders, counts, filters, total, page, perPage, mlSales = null }: {
   orders: Row[]; counts: Record<string, number>; filters: { q: string; situacao: string; pagamento: string; periodo: string }; total: number; page: number; perPage: number
+  /** null = sem Mercado Livre conectado */
+  mlSales?: number | null
 }) {
   const filtered = !!(filters.q || filters.situacao || filters.pagamento || filters.periodo)
   const toast = useToast()
@@ -42,6 +44,12 @@ export default function OrdersView({ orders, counts, filters, total, page, perPa
   )
   return (
     <div className="space-y-6 subir">
+      {mlSales != null && (
+        <Link href="/painel/pedidos/mercado-livre" className="flex items-center gap-3 rounded-2xl bg-amber-50 px-5 py-3 text-sm text-amber-900 ring-1 ring-amber-200 transition hover:bg-amber-100">
+          <span className="min-w-0 flex-1"><strong className="font-semibold">Vendas do Mercado Livre</strong>{mlSales ? ` · ${mlSales} nos últimos 30 dias` : ''}</span>
+          <span className="shrink-0 font-semibold">Ver →</span>
+        </Link>
+      )}
       {counts.PAGO > 0 && (
         <Link href="/painel/pedidos?situacao=PAGO" className="flex items-center gap-3 rounded-2xl bg-gradient-to-r from-indigo-600 to-fuchsia-600 px-5 py-4 text-white shadow-lg shadow-indigo-600/20 transition hover:shadow-xl">
           <IconTruck className="size-6 shrink-0" />

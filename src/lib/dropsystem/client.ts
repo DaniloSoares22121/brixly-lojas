@@ -264,6 +264,27 @@ export class DropSystemClient {
     if (!res.ok) throw new DropSystemError(`O Drop System recusou a estampa (HTTP ${res.status}).`, res.status)
   }
 
+  /** Sobe a etiqueta do marketplace (PDF) no armazenamento do Drop System; devolve o caminho que vai no pedido. */
+  async uploadLabel(key: string, pdf: Uint8Array): Promise<string> {
+    const auth = await this.auth()
+    const path = `${this.userId}/${key}.pdf`
+    let res
+    try {
+      res = await this.fetchImpl(`${DROP_SUPABASE}/storage/v1/object/shipping-labels/${path.split('/').map(encodeURIComponent).join('/')}`, {
+        method: 'POST', headers: { apikey: DROP_ANON_KEY, ...auth, 'content-type': 'application/pdf', 'x-upsert': 'true' }, body: pdf, signal: AbortSignal.timeout(60_000),
+      })
+    } catch (e) {
+      throw new DropSystemError(`Não foi possível enviar a etiqueta ao Drop System: ${(e as Error).message}`)
+    }
+    if (!res.ok) throw new DropSystemError(`O Drop System recusou a etiqueta (HTTP ${res.status}).`, res.status)
+    return path
+  }
+
+  /** Anexa a etiqueta a um pedido já pago que estava esperando por ela (o botão "Anexar etiqueta" do site). */
+  async attachLabel(orderId: string, path: string) {
+    await this.request<unknown>('/rest/v1/rpc/reseller_attach_order_label', 'POST', { p_order_id: orderId, p_path: path })
+  }
+
   /** Pedido no Drop System pela chave de idempotência (status, pagamento e rastreio). */
   async findOrder(idempotencyKey: string) {
     const rows = await this.request<SupplierOrderRow[]>(
