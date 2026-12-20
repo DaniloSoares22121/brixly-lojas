@@ -134,9 +134,9 @@ model Store {
   fontFamily          String  @default("inter")
 
   /// SEO da loja (Google/WhatsApp). Nulos = gerado automaticamente (nome + frase). Palavras-chave separadas por vírgula.
-  seoTitle            String?
-  seoDescription      String?
-  seoKeywords         String?
+  seoTitle       String?
+  seoDescription String?
+  seoKeywords    String?
 
   orders          Order[]
   products        Product[]
@@ -144,6 +144,13 @@ model Store {
   customers       Customer[]
   paymentAccounts StorePaymentAccount[]
   supplier        SupplierConnection?
+  mercadoLivre    MlConnection?
+  mlListings      MlListing[]
+  mlPublishes     MlPublish[]
+  agentLink       AgentLink?
+  agentCodes      AgentLinkCode[]
+  agentEvents     AgentEvent[]
+  mlOrders        MlOrder[]
   events          StoreEvent[]
   banners         StoreBanner[]
 
@@ -242,27 +249,154 @@ model SupplierConnection {
   /// A conta desta loja vê custos diferentes do catálogo compartilhado (conferido ao conectar).
   accountDiffers Boolean        @default(false)
   accountNote    String?
+  /// Pedido pago (da loja e do Mercado Livre) vai sozinho para o Drop System: paga com a carteira ou gera o Pix.
+  autoSendOrders Boolean        @default(false)
+  /// Só pedidos pagos depois de ligar o envio automático (os antigos o lojista já pode ter lançado na mão).
+  autoSendSince  DateTime?
   createdAt      DateTime       @default(now())
   updatedAt      DateTime       @updatedAt
 }
 
+/// Conta do Mercado Livre do lojista (OAuth: ele autoriza o NOSSO app, sem criar app próprio). Tokens cifrados.
+/// O refresh token é de uso único: só lib/mercadolivre/client.ts renova, com a linha travada.
+model MlConnection {
+  id              String         @id @default(cuid())
+  storeId         String         @unique
+  store           Store          @relation(fields: [storeId], references: [id], onDelete: Cascade)
+  /// Uma conta do ML só pode estar em uma loja (dois donos do mesmo refresh token se derrubam).
+  mlUserId        String         @unique
+  nickname        String?
+  accessTokenEnc  String
+  refreshTokenEnc String
+  expiresAt       DateTime
+  /// ERROR = o lojista precisa conectar de novo
+  status          SupplierStatus @default(CONNECTED)
+  autoSync        Boolean        @default(true)
+  syncing         Boolean        @default(false)
+  syncProgress    Json?
+  lastSyncAt      DateTime?
+  lastSyncOk      Boolean?
+  lastSyncError   String?
+  // ----- Publicar produtos da loja no ML -----
+  /// Acréscimo sobre o preço da loja, em % (cobre a tarifa do ML).
+  markupPct       Int            @default(0)
+  /// gold_special = Clássico, gold_pro = Premium
+  listingType     String         @default("gold_special")
+  /// Marca mandada na ficha técnica quando o produto não diz outra (vazio = nome da loja).
+  brand           String?
+  /// Quantidade mostrada no ML para produto sem controle de estoque (sob encomenda).
+  noStockQty      Int            @default(10)
+  /// Publica sozinho todo produto ativo da loja que ainda não está no ML.
+  publishAll      Boolean        @default(false)
+  /// Respostas da ficha técnica reaproveitadas por categoria do ML: { [categoria]: { [atributo]: {id?, name} } }
+  attrDefaults    Json?
+  createdAt       DateTime       @default(now())
+  updatedAt       DateTime       @updatedAt
+}
+
+enum MlPublishStatus {
+  QUEUED
+  PUBLISHED
+  NEEDS_INFO
+  ERROR
+  OFF
+}
+
+/// Produto da loja que o lojista quer no Mercado Livre.
+model MlPublish {
+  id           String          @id @default(cuid())
+  storeId      String
+  store        Store           @relation(fields: [storeId], references: [id], onDelete: Cascade)
+  productId    String          @unique
+  product      Product         @relation(fields: [productId], references: [id], onDelete: Cascade)
+  /// false = o lojista tirou do ML (os anúncios ficam pausados)
+  enabled      Boolean         @default(true)
+  status       MlPublishStatus @default(QUEUED)
+  categoryId   String?
+  categoryName String?
+  domainId     String?
+  /// true = categoria do modelo User Products (um anúncio por opção, com family_name); nulo = segue a conta
+  family       Boolean?
+  /// Ficha técnica preenchida pelo lojista: { [atributo]: {id?, name} }
+  answers      Json?
+  /// O que falta preencher (quando status = NEEDS_INFO)
+  missing      Json?
+  /// Fotos já enviadas ao ML: { [ProductImage.id]: id da foto no ML }
+  pictures     Json?
+  lastError    String?
+  publishedAt  DateTime?
+  createdAt    DateTime        @default(now())
+  updatedAt    DateTime        @updatedAt
+
+  @@index([storeId, status])
+}
+
+enum MlOrigin {
+  /// nasceu no Mercado Livre: título, fotos, descrição e preço seguem o anúncio
+  ML
+  /// já existia na loja (ligado pelo SKU): só o estoque acompanha
+  STORE
+}
+
+/// Ligação anúncio (ou variação do anúncio) do Mercado Livre ↔ produto/variação da loja.
+model MlListing {
+  id               String          @id @default(cuid())
+  storeId          String
+  store            Store           @relation(fields: [storeId], references: [id], onDelete: Cascade)
+  mlUserId         String
+  mlItemId         String
+  /// "" = anúncio sem variação
+  mlVariationId    String          @default("")
+  /// Anúncios da mesma família (modelo User Products) viram um produto só.
+  groupKey         String
+  /// Nulo = o lojista apagou o produto da loja: não importar de novo.
+  productId        String?
+  product          Product?        @relation(fields: [productId], references: [id], onDelete: SetNull)
+  variantId        String?
+  variant          ProductVariant? @relation(fields: [variantId], references: [id], onDelete: SetNull)
+  origin           MlOrigin        @default(ML)
+  permalink        String?
+  /// Último estoque igual nos dois lados (base para saber quem mudou). Nulo = estoque não acompanhado.
+  syncedStock      Int?
+  /// Valor enviado ao ML ainda não confirmado (se o worker cair no meio, não conta duas vezes).
+  pushingStock     Int?
+  /// last_updated do anúncio na última vez que o conteúdo foi copiado
+  mlUpdatedAt      String?
+  /// A sincronização tirou do ar (pausado no ML): só nesse caso ela põe de volta.
+  hiddenBySync     Boolean         @default(false)
+  productHidden    Boolean         @default(false)
+  lastError        String?
+  /// Anúncio criado pela loja: preço (da loja, em centavos) e conteúdo da última vez que foram enviados
+  pushedPriceCents Int?
+  pushedHash       String?
+  /// A loja pausou (produto desativado ou tirado do ML): só nesse caso ela reativa.
+  pausedByStore    Boolean         @default(false)
+  createdAt        DateTime        @default(now())
+  updatedAt        DateTime        @updatedAt
+
+  @@unique([storeId, mlItemId, mlVariationId])
+  @@index([storeId, groupKey])
+  @@index([productId])
+  @@index([variantId])
+}
+
 model Category {
-  id          String   @id @default(cuid())
-  storeId     String
-  store       Store    @relation(fields: [storeId], references: [id], onDelete: Cascade)
-  name        String
-  slug        String
-  imageUrl    String?
-  active      Boolean  @default(true)
-  position    Int      @default(0)
+  id             String   @id @default(cuid())
+  storeId        String
+  store          Store    @relation(fields: [storeId], references: [id], onDelete: Cascade)
+  name           String
+  slug           String
+  imageUrl       String?
+  active         Boolean  @default(true)
+  position       Int      @default(0)
   /// Categoria de origem no fornecedor (mapeamento automático na sincronização).
-  supplierRef String?
+  supplierRef    String?
   /// SEO da categoria (nulos = automático) e texto curto mostrado no topo da página da categoria.
   seoTitle       String?
   seoDescription String?
   seoKeywords    String?
-  createdAt   DateTime @default(now())
-  updatedAt   DateTime @updatedAt
+  createdAt      DateTime @default(now())
+  updatedAt      DateTime @updatedAt
 
   products Product[]
 
@@ -323,11 +457,14 @@ model Product {
   createdAt         DateTime                @default(now())
   updatedAt         DateTime                @updatedAt
 
-  images     ProductImage[]
-  variants   ProductVariant[]
-  orderItems OrderItem[]
-  events     StoreEvent[]
-  artworks   ProductArtwork[]
+  images       ProductImage[]
+  variants     ProductVariant[]
+  orderItems   OrderItem[]
+  events       StoreEvent[]
+  artworks     ProductArtwork[]
+  mlListings   MlListing[]
+  mlPublish    MlPublish?
+  mlOrderItems MlOrderItem[]
 
   @@unique([storeId, supplierRef])
   @@index([storeId, active])
@@ -418,7 +555,9 @@ model ProductVariant {
   createdAt  DateTime @default(now())
   updatedAt  DateTime @updatedAt
 
-  orderItems OrderItem[]
+  orderItems   OrderItem[]
+  mlListings   MlListing[]
+  mlOrderItems MlOrderItem[]
 
   @@unique([productId, name])
 }
@@ -549,24 +688,26 @@ model Order {
 }
 
 model OrderItem {
-  id             String          @id @default(cuid())
-  orderId        String
-  order          Order           @relation(fields: [orderId], references: [id], onDelete: Cascade)
-  productId      String?
-  product        Product?        @relation(fields: [productId], references: [id], onDelete: SetNull)
-  variantId      String?
-  variant        ProductVariant? @relation(fields: [variantId], references: [id], onDelete: SetNull)
-  title          String
-  variantName    String?
-  color          String?
-  size           String?
-  sku            String?
-  quantity       Int
-  unitPriceCents Int
-  unitCostCents  Int?
-  totalCents     Int
+  id               String          @id @default(cuid())
+  orderId          String
+  order            Order           @relation(fields: [orderId], references: [id], onDelete: Cascade)
+  productId        String?
+  product          Product?        @relation(fields: [productId], references: [id], onDelete: SetNull)
+  variantId        String?
+  variant          ProductVariant? @relation(fields: [variantId], references: [id], onDelete: SetNull)
+  title            String
+  variantName      String?
+  color            String?
+  size             String?
+  sku              String?
+  quantity         Int
+  unitPriceCents   Int
+  unitCostCents    Int?
+  totalCents       Int
   /// Estampas do personalizado no momento da compra: [{ placementId, name, priceCents, path, notes }]
-  artworks       Json?
+  artworks         Json?
+  /// Venda da loja já descontada do estoque ligado ao Mercado Livre (nunca desconta duas vezes).
+  mlStockAppliedAt DateTime?
 
   @@index([orderId])
   @@index([productId])
@@ -819,4 +960,106 @@ model SupplierCatalogChange {
   createdAt  DateTime @default(now())
 
   @@index([createdAt])
+}
+
+// ---------- Financio (assistente de WhatsApp) ----------
+
+/// Loja ligada ao Financio: ele usa o token para ler e mexer na loja pela API /api/agente/v1.
+model AgentLink {
+  id           String    @id @default(cuid())
+  storeId      String    @unique
+  store        Store     @relation(fields: [storeId], references: [id], onDelete: Cascade)
+  /// sha256 do token (o token em si só existe no Financio)
+  tokenHash    String    @unique
+  /// WhatsApp de quem mandou o código
+  phone        String?
+  linkedAt     DateTime  @default(now())
+  lastUsedAt   DateTime?
+  /// Pedidos da loja pagos depois disto ainda não foram avisados no WhatsApp.
+  ordersSeenAt DateTime  @default(now())
+}
+
+/// Código de uso único que o lojista manda ao WhatsApp do Financio (vale 30 min).
+model AgentLinkCode {
+  id        String    @id @default(cuid())
+  storeId   String
+  store     Store     @relation(fields: [storeId], references: [id], onDelete: Cascade)
+  codeHash  String    @unique
+  expiresAt DateTime
+  usedAt    DateTime?
+  createdAt DateTime  @default(now())
+
+  @@index([storeId])
+}
+
+/// O que aconteceu na loja e o Financio avisa no WhatsApp (ele lê em ordem pelo id).
+model AgentEvent {
+  id        Int      @id @default(autoincrement())
+  storeId   String
+  store     Store    @relation(fields: [storeId], references: [id], onDelete: Cascade)
+  /// order.paid, ml.order, supplier.sent, supplier.pix, supplier.paid, supplier.label, supplier.problem, ml.question…
+  type      String
+  /// texto pronto para o WhatsApp
+  text      String
+  data      Json?
+  createdAt DateTime @default(now())
+
+  @@index([storeId, id])
+}
+
+// ---------- Vendas do Mercado Livre ----------
+
+/// Uma venda do ML por ENVIO (pacote): é o que vira um pedido no fornecedor (uma etiqueta = uma caixa).
+model MlOrder {
+  id                  String        @id @default(cuid())
+  storeId             String
+  store               Store         @relation(fields: [storeId], references: [id], onDelete: Cascade)
+  shipmentId          String
+  mlOrderIds          String[]
+  buyer               String?
+  /// paid | cancelled
+  status              String        @default("paid")
+  totalCents          Int
+  paidAt              DateTime?
+  /// status/substatus do envio no ML
+  shipStatus          String?
+  /// new | not_drop | mixed | unmapped | sending | pix | paid_no_label | paid | cancelled | error
+  supplierState       String        @default("new")
+  supplierOrderId     String?
+  supplierOrderNumber String?
+  supplierTotalCents  Int?
+  supplierPixCode     String?
+  supplierPixAt       DateTime?
+  /// caminho da etiqueta no armazenamento do Drop System
+  supplierLabelPath   String?
+  /// rascunho mandado ao Drop System (o mesmo vai de novo quando o Pix vence)
+  supplierDraft       Json?
+  supplierPaidAt      DateTime?
+  supplierError       String?
+  attempts            Int           @default(0)
+  createdAt           DateTime      @default(now())
+  updatedAt           DateTime      @updatedAt
+  items               MlOrderItem[]
+
+  @@unique([storeId, shipmentId])
+  @@index([storeId, createdAt])
+  @@index([storeId, supplierState])
+}
+
+model MlOrderItem {
+  id             String          @id @default(cuid())
+  mlOrderId      String
+  mlOrder        MlOrder         @relation(fields: [mlOrderId], references: [id], onDelete: Cascade)
+  productId      String?
+  product        Product?        @relation(fields: [productId], references: [id], onDelete: SetNull)
+  variantId      String?
+  variant        ProductVariant? @relation(fields: [variantId], references: [id], onDelete: SetNull)
+  mlItemId       String
+  mlVariationId  String          @default("")
+  sku            String?
+  title          String
+  quantity       Int
+  unitPriceCents Int
+
+  @@index([mlOrderId])
 }

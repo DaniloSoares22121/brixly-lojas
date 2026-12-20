@@ -4,6 +4,7 @@
 import { NextResponse } from 'next/server'
 import { Prisma } from '@prisma/client'
 import { prisma } from '@/lib/db'
+import { enqueueAgentTick, enqueueMlSync } from '@/lib/jobs'
 import { providerFor, providerFromSlug } from '@/lib/payments'
 import { processPaymentUpdate, type PaymentWebhookStore } from '@/lib/payments/process'
 import { WebhookAuthError, ProviderError } from '@/lib/payments/types'
@@ -56,6 +57,16 @@ export async function POST(req: Request, { params }: { params: Promise<{ provide
     const update = await impl.handleWebhook({ header: (n) => req.headers.get(n), query: url.searchParams, rawBody: raw })
     if (!update) return NextResponse.json({ received: true, result: 'ignored' })
     const result = await processPaymentUpdate(store, storeId, provider, update)
+    // Vendeu na loja: baixa o estoque no Mercado Livre logo (se falhar aqui, a volta de 15 min resolve).
+    if (result === 'processed' && update.state === 'PAID') {
+      try {
+        if (await prisma.mlConnection.count({ where: { storeId, status: 'CONNECTED', autoSync: true } })) await enqueueMlSync(prisma, storeId)
+        // Financio avisa no WhatsApp / envio automático ao fornecedor: já, sem esperar a volta de 3 min.
+        if (await prisma.store.count({ where: { id: storeId, OR: [{ agentLink: { isNot: null } }, { supplier: { autoSendOrders: true } }] } })) await enqueueAgentTick(prisma, storeId)
+      } catch (e) {
+        console.error('[mercado livre] não enfileirou depois da venda:', (e as Error).message)
+      }
+    }
     return NextResponse.json({ received: true, result })
   } catch (e) {
     if (e instanceof WebhookAuthError) return NextResponse.json({ error: 'unauthorized' }, { status: 401 })

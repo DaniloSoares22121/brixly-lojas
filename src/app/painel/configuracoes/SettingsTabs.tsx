@@ -2,7 +2,7 @@
 
 import Link from 'next/link'
 import { usePathname } from 'next/navigation'
-import { IconCard, IconPercent, IconSearch, IconStore, IconTruck, IconUser } from '@/components/icons'
+import { IconCard, IconLink, IconPercent, IconSearch, IconStore, IconTruck, IconUser, IconWhatsapp } from '@/components/icons'
 
 const TABS = [
   { href: '/painel/configuracoes/loja', label: 'Aparência', Icon: IconStore },
@@ -10,14 +10,16 @@ const TABS = [
   { href: '/painel/configuracoes/conta', label: 'Minha conta', Icon: IconUser },
   { href: '/painel/configuracoes/pagamentos', label: 'Pagamentos', Icon: IconCard },
   { href: '/painel/configuracoes/fornecedor', label: 'Fornecedor', Icon: IconTruck },
+  { href: '/painel/configuracoes/mercado-livre', label: 'Mercado Livre', Icon: IconLink },
+  { href: '/painel/configuracoes/financio', label: 'Financio (WhatsApp)', Icon: IconWhatsapp },
   { href: '/painel/produtos/precificacao', label: 'Regra de preço', Icon: IconPercent },
 ]
 
-export default function SettingsTabs() {
+export default function SettingsTabs({ mercadoLivre }: { mercadoLivre: boolean }) {
   const pathname = usePathname()
   return (
     <nav className="flex gap-1 overflow-x-auto rounded-xl bg-slate-100 p-1" aria-label="Seções das configurações">
-      {TABS.map(({ href, label, Icon }) => {
+      {TABS.filter((t) => mercadoLivre || t.href !== '/painel/configuracoes/mercado-livre').map(({ href, label, Icon }) => {
         const active = pathname.startsWith(href)
         return (
           <Link key={href} href={href} aria-current={active ? 'page' : undefined}

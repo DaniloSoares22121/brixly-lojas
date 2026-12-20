@@ -34,6 +34,8 @@ export default async function PedidosPage({ searchParams }: { searchParams: Prom
     ]
   }
 
+  const ml = await prisma.mlConnection.findUnique({ where: { storeId: store.id }, select: { id: true } })
+  const mlSales = ml ? await prisma.mlOrder.count({ where: { storeId: store.id, createdAt: { gte: new Date(Date.now() - 30 * 86_400_000) } } }) : null
   const [orders, total, groups] = await Promise.all([
     prisma.order.findMany({ where, orderBy: { createdAt: 'desc' }, skip: (page - 1) * PER_PAGE, take: PER_PAGE, include: { _count: { select: { items: true } } } }),
     prisma.order.count({ where }),
@@ -57,6 +59,7 @@ export default async function PedidosPage({ searchParams }: { searchParams: Prom
       total={total}
       page={page}
       perPage={PER_PAGE}
+      mlSales={mlSales}
     />
   )
 }

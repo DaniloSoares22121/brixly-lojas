@@ -274,7 +274,31 @@ export function buildOrderDraft(o: OrderForSupplier, shippingCostCents: number, 
         expected_cost: shippingCostCents / 100,
       },
       total_value: amountCents / 100,
-      items: supplierItems.map((i) => ({
+      items: draftItems(supplierItems),
+    },
+  }
+}
+
+/**
+ * Rascunho de pedido de MARKETPLACE (venda do Mercado Livre): sem frete do Drop System, quem leva é a etiqueta do ML.
+ * Etiqueta ainda não liberada (anúncio com prazo de produção) → "label_pending": eles produzem e despacham quando a
+ * etiqueta for anexada. Igual ao que o Financio manda (pedidos_drop.mjs), para os dois sistemas gerarem o mesmo pedido.
+ */
+export function buildMarketplaceDraft(o: Pick<OrderForSupplier, 'items'>, prices: SupplierPrices, placements: PlacementPrices, labelPath: string | null, marketplace = 'mercado_livre') {
+  const { items: supplierItems, itemsCents } = supplierItemsOf(o, prices, placements)
+  for (const i of supplierItems) for (const a of i.artworks) if (!a.remotePath) throw new OrderNotReady(`A estampa “${a.name}” de ${i.title} ainda não foi enviada ao Drop System.`)
+  return {
+    amountCents: itemsCents,
+    items: supplierItems,
+    draft: {
+      marketplace, shipping_label_url: labelPath, shipping_mode: labelPath ? 'label' : 'label_pending', shipping: null,
+      total_value: itemsCents / 100, items: draftItems(supplierItems),
+    },
+  }
+}
+
+function draftItems(supplierItems: ReturnType<typeof supplierItemsOf>['items']) {
+  return supplierItems.map((i) => ({
         category_id: i.supplierRef,
         category_name: i.supplierName || i.title,
         sku: i.sku,
@@ -287,9 +311,7 @@ export function buildOrderDraft(o: OrderForSupplier, shippingCostCents: number, 
         artwork_fee: i.artworkFeeCents / 100,
         artwork_notes: i.artworks.filter((a) => a.notes).map((a) => `${a.name}: ${a.notes}`).join(' | ') || null,
         artwork_placements: i.artworks.length ? i.artworks.map((a) => ({ id: a.placementId, name: a.name, price: a.priceCents / 100, url: a.remotePath, notes: a.notes || '' })) : null,
-      })),
-    },
-  }
+      }))
 }
 
 /** Status do pedido no Drop System → andamento no painel. */

@@ -1,13 +1,16 @@
 // Worker de tarefas em segundo plano (pm2: brixly-lojas-worker).
 // Compilado por "npm run build:worker" para dist/worker.js e iniciado com: node --conditions=react-server dist/worker.js
 //   - a cada 5 s: pega e roda a próxima tarefa vencida da fila (tabela Job)
-//   - a cada 60 s: agenda as periódicas (catálogo do fornecedor a cada 30 min, pedidos no fornecedor a cada 15 min)
+//   - a cada 60 s: agenda as periódicas (catálogo do fornecedor a cada 30 min, pedidos no fornecedor e Mercado Livre a cada 15 min)
 import { hostname } from 'node:os'
 import { PrismaClient, type Job } from '@prisma/client'
 import { claimNext, completeJob, failJob, JOB, recoverStale, scheduleRecurring } from '../lib/jobs'
 import { syncSharedCatalog } from '../lib/dropsystem/catalog'
 import { syncStoreSupplier } from '../lib/dropsystem/store-sync'
 import { refreshSupplierOrders } from '../lib/dropsystem/orders'
+import { syncMercadoLivre } from '../lib/mercadolivre/sync'
+import { agentTick } from '../lib/agent/tick'
+import { pruneAgentEvents } from '../lib/agent/events'
 import { JOB_STORE_WORKER, syncWorkerSlug } from '../lib/storefront/worker-sync'
 
 // O pm2 roda na pasta do app: carrega o .env (DATABASE_URL, ENCRYPTION_KEY, MEDIA_DIR…) como o Next faz.
@@ -46,6 +49,10 @@ async function run(job: Job) {
       return syncStoreSupplier(prisma, job.storeId)
     case JOB.SUPPLIER_ORDERS:
       return refreshSupplierOrders(prisma, job.storeId)
+    case JOB.ML_SYNC:
+      return syncMercadoLivre(prisma, job.storeId)
+    case JOB.AGENT_TICK:
+      return agentTick(prisma, job.storeId)
     default:
       throw new Error(`tipo desconhecido: ${job.type}`)
   }
@@ -76,6 +83,7 @@ async function main() {
         const rec = await recoverStale(prisma)
         if (rec) log(`${rec} tarefa(s) presa(s) voltaram para a fila`)
         await scheduleRecurring(prisma)
+        if (new Date().getUTCMinutes() === 7) await pruneAgentEvents(prisma).catch(() => null)
       }
       const worked = await tick()
       if (!worked) await new Promise((r) => setTimeout(r, 5000))

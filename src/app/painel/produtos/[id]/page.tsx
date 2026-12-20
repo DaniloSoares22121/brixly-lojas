@@ -19,10 +19,11 @@ export default async function ProductPage({ params }: { params: Promise<{ id: st
     include: { images: { orderBy: { position: 'asc' } }, variants: { orderBy: { position: 'asc' } }, artworks: { orderBy: { position: 'asc' } }, category: { select: { name: true } } },
   })
   if (!p) notFound()
-  const [categories, views, sold] = await Promise.all([
+  const [categories, views, sold, ml] = await Promise.all([
     prisma.category.findMany({ where: { storeId: store.id }, orderBy: { position: 'asc' }, select: { id: true, name: true } }),
     prisma.storeEvent.count({ where: { storeId: store.id, productId: p.id, type: 'VIEW' } }),
     prisma.orderItem.aggregate({ where: { productId: p.id, order: { storeId: store.id, status: 'PAID' } }, _sum: { quantity: true } }),
+    prisma.mlListing.findFirst({ where: { storeId: store.id, productId: p.id }, orderBy: { origin: 'asc' }, select: { origin: true, permalink: true } }),
   ])
   // Gerador de fotos: peças com molde (camiseta, baby look, regata, moletom). Cores iniciais = as das variações.
   const kind = garmentKindOf(`${p.title} ${p.category?.name ?? ''}`)
@@ -48,7 +49,7 @@ export default async function ProductPage({ params }: { params: Promise<{ id: st
         variants: p.variants.map((v) => ({ id: v.id, name: v.name, sku: v.sku, priceCents: v.priceCents, stock: v.stock, active: v.active })),
         views, sold: sold._sum.quantity ?? 0,
         seoTitle: p.seoTitle ?? '', seoDescription: p.seoDescription ?? '', seoKeywords: p.seoKeywords ?? '',
-        mockup,
+        mockup, mercadoLivre: ml ? { fromMl: ml.origin === 'ML', url: ml.permalink } : null,
         colors: [...new Set(p.variants.filter((v) => v.active && v.color).map((v) => v.color!))],
       }}
     />
